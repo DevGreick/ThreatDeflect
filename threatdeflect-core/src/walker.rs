@@ -18,7 +18,6 @@ const DEFAULT_SKIP_EXTENSIONS: &[&str] = &[
     "pyc", "pyo", "class", "jar",
     "pdf", "doc", "docx", "xls", "xlsx",
     "mp3", "mp4", "avi", "mov", "wav",
-    "lock", "sum",
 ];
 
 const MAX_FILE_SIZE: u64 = 1_048_576; // 1MB
@@ -46,10 +45,9 @@ pub fn list_scannable_files(root: &Path) -> Result<Vec<PathBuf>, AnalyzerError> 
     let mut files = Vec::new();
 
     for entry in walker {
-        let entry = entry.map_err(|e| AnalyzerError::IoError {
-            path: root.to_string_lossy().to_string(),
-            source: std::io::Error::new(std::io::ErrorKind::Other, e.to_string()),
-        })?;
+        let Ok(entry) = entry else {
+            continue;
+        };
 
         let path = entry.path();
 
@@ -57,7 +55,8 @@ pub fn list_scannable_files(root: &Path) -> Result<Vec<PathBuf>, AnalyzerError> 
             continue;
         }
 
-        if let Some(parent) = path.parent() {
+        let relative = path.strip_prefix(root).unwrap_or(path);
+        if let Some(parent) = relative.parent() {
             let dominated = parent
                 .components()
                 .any(|c| skip_dirs.contains(c.as_os_str().to_str().unwrap_or("")));
@@ -93,8 +92,8 @@ mod tests {
     fn test_list_files_skips_binaries() {
         let tmp = tempfile::tempdir().expect("create tempdir");
         fs::write(tmp.path().join("config.py"), "secret = 'test'").expect("write");
-        fs::write(tmp.path().join("image.png"), &[0u8; 100]).expect("write");
-        fs::write(tmp.path().join("archive.zip"), &[0u8; 100]).expect("write");
+        fs::write(tmp.path().join("image.png"), [0u8; 100]).expect("write");
+        fs::write(tmp.path().join("archive.zip"), [0u8; 100]).expect("write");
 
         let files = list_scannable_files(tmp.path()).expect("walk");
         let names: Vec<_> = files.iter().filter_map(|p| p.file_name()?.to_str()).collect();

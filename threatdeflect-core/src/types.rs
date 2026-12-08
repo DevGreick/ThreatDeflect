@@ -60,6 +60,7 @@ pub struct Finding {
     pub confidence: f64,
     /// File context classification (Production, Test, Example, etc.).
     pub file_context: FileContext,
+    pub line: usize,
 }
 
 impl Drop for Finding {

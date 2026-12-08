@@ -10,10 +10,9 @@ from datetime import datetime
 from urllib.parse import urlparse, quote_plus
 from typing import Optional, Dict, Any, List
 
-import keyring
 import requests
 
-from threatdeflect.utils.utils import get_config_path, safe_get
+from threatdeflect.utils.utils import get_config_path, safe_get, get_secret
 
 # SSL warning suppression removed: verify=True is the default (and desired),
 # so there should be no InsecureRequestWarning in normal operation.
@@ -22,13 +21,13 @@ RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 class ApiClient:
     def __init__(self) -> None:
-        self.vt_api_key: Optional[str] = keyring.get_password("vtotalscan", "virustotal_api_key")
-        self.abuseipdb_api_key: Optional[str] = keyring.get_password("vtotalscan", "abuseipdb_api_key")
-        self.urlhaus_api_key: Optional[str] = keyring.get_password("vtotalscan", "urlhaus_api_key")
-        self.shodan_api_key: Optional[str] = keyring.get_password("vtotalscan", "shodan_api_key")
-        self.mb_api_key: Optional[str] = keyring.get_password("vtotalscan", "malwarebazaar_api_key")
-        self.github_api_key: Optional[str] = keyring.get_password("vtotalscan", "github_api_key")
-        self.gitlab_api_key: Optional[str] = keyring.get_password("vtotalscan", "gitlab_api_key")
+        self.vt_api_key: Optional[str] = get_secret("virustotal_api_key")
+        self.abuseipdb_api_key: Optional[str] = get_secret("abuseipdb_api_key")
+        self.urlhaus_api_key: Optional[str] = get_secret("urlhaus_api_key")
+        self.shodan_api_key: Optional[str] = get_secret("shodan_api_key")
+        self.mb_api_key: Optional[str] = get_secret("malwarebazaar_api_key")
+        self.github_api_key: Optional[str] = get_secret("github_api_key")
+        self.gitlab_api_key: Optional[str] = get_secret("gitlab_api_key")
         self.ai_endpoint: Optional[str] = self._read_config('AI', 'endpoint')
 
         self.session = requests.Session()

@@ -99,11 +99,37 @@ def run_ioc_analysis(
         logging.error(f"ERRO IOCs: {e}")
         raise AnalysisError("Falha na analise de IOCs.") from e
 
+SEVERITY_ORDER = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+
+
+def build_local_summary(repo_results: List[Dict[str, Any]]) -> str:
+    findings = [f for repo in repo_results for f in repo.get("findings", [])]
+    review_count = sum(len(repo.get("review", [])) for repo in repo_results)
+    by_severity = {level: sum(1 for f in findings if f.get("severity") == level) for level in SEVERITY_ORDER}
+    by_type: Dict[str, int] = {}
+    for finding in findings:
+        by_type[finding.get("type", "")] = by_type.get(finding.get("type", ""), 0) + 1
+    top_types = sorted(by_type.items(), key=lambda item: (-item[1], item[0]))[:5]
+    lines = [
+        f"{len(findings)} achados de alta confiança em {len(repo_results)} repositório(s): "
+        + ", ".join(f"{by_severity[level]} {level}" for level in SEVERITY_ORDER if by_severity[level]) + ".",
+    ]
+    if top_types:
+        lines.append("Tipos mais frequentes: " + "; ".join(f"{name} ({count})" for name, count in top_types) + ".")
+    if by_severity["CRITICAL"] or by_severity["HIGH"]:
+        lines.append("Prioridade: revogar e rotacionar as credenciais expostas e investigar os itens CRITICAL antes de qualquer outra ação.")
+    if review_count:
+        lines.append(f"{review_count} itens de confiança intermediária aguardam revisão manual na aba Revisão.")
+    lines.append("Resumo gerado sem IA local (Ollama não configurado).")
+    return "\n".join(lines)
+
+
 def run_repo_analysis(
     repo_urls: List[str],
     output_path: Path,
     log_callback: LogCallback = None,
-    progress_callback: ProgressCallback = None
+    progress_callback: ProgressCallback = None,
+    include_low_confidence: bool = False,
 ) -> Dict[str, Any]:
     try:
         api_client = ApiClient()
@@ -121,7 +147,9 @@ def run_repo_analysis(
             cache_manager = CacheManager(repo_url)
             cached_data = cache_manager.get_cached_results()
             
-            analyzer = RepositoryAnalyzer(repo_url, api_client, log_callback, cached_data)
+            analyzer = RepositoryAnalyzer(
+                repo_url, api_client, log_callback, cached_data, include_low_confidence=include_low_confidence,
+            )
             
             try:
                 repo_results, current_repo_state = analyzer.run_analysis()
@@ -151,7 +179,7 @@ def run_repo_analysis(
                 model = available_models[0]
                 executive_summary = api_client.get_ai_summary(model, triage_prompt)
             else:
-                executive_summary = "Falha: Nenhum modelo de IA."
+                executive_summary = build_local_summary(all_repo_results)
 
         results = {'repositories': all_repo_results, 'executive_summary': executive_summary}
         reporter = ReportGenerator(repo_results=all_repo_results, executive_summary=executive_summary)

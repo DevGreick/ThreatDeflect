@@ -18,7 +18,7 @@ def test_finds_aws_key_in_file_content(mock_api_client):
     # 1. Prepara os dados de entrada
     repo_url = "https://github.com/test/repo"
     # Simula o conteúdo de um arquivo que será analisado
-    file_content = "const accessKeyId = 'AKIAIOSFODNN7EXAMPLE';"
+    file_content = "const accessKeyId = '" + "AKIA" + "Z7QM4KXV2HJD5NPR" + "';"
     # Simula a informação do arquivo como viria da API
     file_info = {'path': 'src/config.js', 'name': 'config.js'}
 

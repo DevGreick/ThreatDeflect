@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import pytest
 from unittest.mock import MagicMock, patch, PropertyMock
 from threatdeflect.core.repository_analyzer import RepositoryAnalyzer
@@ -34,7 +36,9 @@ class TestLockFileDepsNotIgnored:
 
 class TestSensitiveFilesScan:
     def test_sensitive_file_scanned_for_secrets(self, analyzer):
-        file_content = "AWS_SECRET_KEY = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'"
+        derived = hashlib.sha256(b"aws-secret-fixture").digest() + hashlib.sha256(b"aws-secret-fixture-2").digest()
+        secret = base64.b64encode(derived).decode()[:40]
+        file_content = f"AWS_SECRET_KEY = '{secret}'"
         file_info = {'path': '.env', 'name': '.env'}
         findings, _, _ = analyzer._process_file_content(file_content, file_info)
         secret_findings = [f for f in findings if 'AWS' in f.get('type', '')]

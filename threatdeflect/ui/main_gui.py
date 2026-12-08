@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Optional, Dict, Any, List
 from urllib.parse import urlparse
 
-import keyring
 import requests
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QIcon, QFont, QPixmap, QPalette, QColor
@@ -36,7 +35,7 @@ from threatdeflect.core.cache_manager import clear_all_caches
 from threatdeflect.utils.utils import (
     parse_targets, calculate_sha256, resource_path, parse_repo_urls,
     is_file_writable, safe_get, get_config_path, create_updater_script,
-    get_log_path
+    get_log_path, get_secret, set_secret, secret_env_name,
 )
 
 try:
@@ -561,7 +560,7 @@ class SettingsDialog(QDialog):
     def load_settings(self) -> None:
         keys_services = {"virustotal_api_key": self.vt_key_entry, "abuseipdb_api_key": self.abuse_key_entry, "urlhaus_api_key": self.urlhaus_key_entry, "shodan_api_key": self.shodan_key_entry, "malwarebazaar_api_key": self.mb_key_entry, "github_api_key": self.github_key_entry, "gitlab_api_key": self.gitlab_key_entry}
         for key_name, widget in keys_services.items():
-            if key := keyring.get_password("vtotalscan", key_name):
+            if key := get_secret(key_name):
                 widget.setText(key)
         
         config = configparser.ConfigParser()
@@ -598,9 +597,16 @@ class SettingsDialog(QDialog):
             config.set('AI', 'endpoint', self.ollama_endpoint_entry.text().strip())
 
             keys_to_save = {"virustotal_api_key": self.vt_key_entry, "abuseipdb_api_key": self.abuse_key_entry, "urlhaus_api_key": self.urlhaus_key_entry, "shodan_api_key": self.shodan_key_entry, "malwarebazaar_api_key": self.mb_key_entry, "github_api_key": self.github_key_entry, "gitlab_api_key": self.gitlab_key_entry}
-            for key_name, widget in keys_to_save.items():
-                if key_text := widget.text().strip():
-                    keyring.set_password("vtotalscan", key_name, key_text)
+            failed_keys = [
+                key_name for key_name, widget in keys_to_save.items()
+                if (key_text := widget.text().strip()) and not set_secret(key_name, key_text)
+            ]
+            if failed_keys:
+                QMessageBox.warning(
+                    self, "Keyring indisponível",
+                    "O cofre de senhas do sistema não está disponível, então as chaves não foram salvas.\n\n"
+                    "Defina as variáveis de ambiente: " + ", ".join(secret_env_name(k) for k in failed_keys),
+                )
 
             with open(config_path, 'w') as configfile:
                 config.write(configfile)
@@ -1004,7 +1010,7 @@ class VtotalscanGUI(QMainWindow):
                 QMessageBox.critical(self, "Erro ao Atualizar", "Não foi possível iniciar o atualizador. Verifique os logs.")
 
     def check_api_key_on_startup(self) -> None:
-        if not keyring.get_password("vtotalscan", "virustotal_api_key"):
+        if not get_secret("virustotal_api_key"):
             self.log(T("error_api_key_missing"))
             self._show_first_run_wizard()
 
@@ -1058,11 +1064,17 @@ class VtotalscanGUI(QMainWindow):
             if not vt_key:
                 status_label.setText(T("wizard_error_no_vt"))
                 return
-            keyring.set_password("vtotalscan", "virustotal_api_key", vt_key)
+            saved = set_secret("virustotal_api_key", vt_key)
 
             gh_key = github_input.text().strip()
             if gh_key:
-                keyring.set_password("vtotalscan", "github_api_key", gh_key)
+                saved = set_secret("github_api_key", gh_key) and saved
+            if not saved:
+                status_label.setText(
+                    "Cofre de senhas do sistema indisponível. Defina "
+                    f"{secret_env_name('virustotal_api_key')} no ambiente."
+                )
+                return
 
             config_path = get_config_path()
             config = configparser.ConfigParser()

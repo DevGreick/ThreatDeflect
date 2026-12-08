@@ -96,8 +96,8 @@ class CacheManager:
             logging.error("Erro ao atualizar o cache: %s", e)
             try:
                 conn.rollback()
-            except Exception:
-                pass
+            except sqlite3.Error as rollback_error:
+                logging.debug("Rollback do cache falhou: %s", rollback_error)
 
     def close(self) -> None:
         """Fecha a conexão com o banco de dados."""

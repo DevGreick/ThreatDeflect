@@ -41,12 +41,10 @@
     "generate_pdf_summary_button": "Generate PDF Summary",
     "analysis_finished_title": "Analysis Finished",
     "analysis_finished_text": "<p>Report saved successfully!</p><p>Saved to:<br><a href='{report_path}'>{report_path_text}</a></p>",
-
     "cli_app_help": "[bold cyan]ThreatDeflect[/bold cyan] - Threat Intelligence & Analysis Platform.\n\nAnalyze IPs, URLs, file hashes and Git repositories against multiple threat intelligence sources (VirusTotal, AbuseIPDB, Shodan, URLhaus, MalwareBazaar). Optionally generate AI-powered executive summaries via local Ollama models.\n\n[dim]Requires API keys configured via[/dim] [green]threatdeflect config set[/green][dim]. Use[/dim] [green]threatdeflect config show[/green] [dim]to check current status.[/dim]",
     "cli_help_more_info": "For detailed help on a specific command:",
     "cli_examples_title": "Examples:",
     "cli_quick_start_title": "Quick Start:",
-
     "cli_ioc_example1_desc": "Analyze multiple targets and generate an AI summary",
     "cli_ioc_example2_desc": "Read targets from a text file (one per line)",
     "cli_ioc_example3_desc": "Analyze a single IP and save to a custom path",
@@ -62,7 +60,6 @@
     "cli_file_example1_desc": "Analyze multiple files and generate an AI summary",
     "cli_file_example2_desc": "Check the reputation of a single file",
     "cli_file_example3_desc": "Analyze an executable and save report to a custom path",
-
     "cli_config_app_help": "Manage API keys, Ollama endpoint, language and log settings.\n\n[dim]API keys are stored securely in the system keyring. Settings are persisted in[/dim] [cyan]~/.config/ThreatDeflect/settings.ini[/cyan][dim].[/dim]",
     "cli_log_engine_prefix": "Engine:",
     "cli_ioc_command_help": "Analyze IOCs (IPs and URLs) against threat intelligence sources.\n\nQueries VirusTotal, AbuseIPDB, Shodan and URLhaus in parallel. Generates an Excel report with detailed results per target. Optionally produces an AI-powered executive summary via a local Ollama model.\n\n[dim]Supports: IPv4 addresses, public URLs. Invalid or private targets are automatically filtered out.[/dim]",
@@ -84,7 +81,7 @@
     "cli_warning_no_valid_targets": "No valid targets found. Check that inputs are valid public IPs or URLs.",
     "cli_analysis_failed": "Analysis failed. Check threatdeflect.log for details.",
     "cli_repo_command_help": "Scan Git repositories for security threats and secrets.\n\nClones the repository, scans for hardcoded secrets (API keys, tokens, passwords), suspicious commands, and extracts IOCs (IPs/URLs) found in the code. Dependencies are also cataloged.\n\n[dim]Supports: GitHub and GitLab URLs (public and private with token configured).[/dim]",
-    "cli_repo_arg_urls_help": "One or more repository URLs to analyze (GitHub/GitLab, space-separated).",
+    "cli_repo_arg_urls_help": "One or more repositories to analyze: GitHub/GitLab URLs, owner/repo shorthand or a local directory (./project, /absolute/path).",
     "cli_repo_option_output_help": "Path for the Excel report. [default: Analise_Repositorios.xlsx]",
     "cli_error_no_valid_repos": "No valid repository URLs provided. Use full GitHub/GitLab URLs.",
     "cli_analyzing_repos": "Analyzing {count} repository(s)...",
@@ -123,14 +120,12 @@
     "cli_analyzing_files": "Analyzing {count} file(s)...",
     "cli_error_file_not_found": "File not found or is not a regular file: {file}",
     "cli_warning_no_valid_files": "Could not generate valid hashes for any of the provided files.",
-
     "cli_main_epilog_apis": "Supported APIs:",
     "cli_main_epilog_api_list": "VirusTotal, AbuseIPDB, Shodan, URLhaus, MalwareBazaar",
     "cli_main_epilog_ai": "AI Summaries:",
     "cli_main_epilog_ai_desc": "Requires Ollama running locally. Use --ai <model> on any analysis command.",
     "cli_main_epilog_gui": "GUI Mode:",
     "cli_main_epilog_gui_desc": "Launch the graphical interface with: threatdeflect-gui",
-
     "cli_option_version_help": "Show version and exit.",
     "cli_prompt_api_key": "Enter the API key for '{service}'",
     "cli_prompt_api_key_confirm": "Confirm the API key",
@@ -138,12 +133,10 @@
     "cli_error_ollama_invalid_scheme": "Invalid URL. Use http:// or https://",
     "cli_error_ollama_no_host": "Invalid URL. Missing hostname.",
     "cli_error_ollama_invalid_port": "Invalid port. Must be between 1 and 65535.",
-
     "tooltip_ioc_input": "Enter IPs (e.g. 8.8.8.8) or URLs (e.g. https://example.com), one per line. Private IPs are automatically filtered.",
     "tooltip_repo_input": "Enter GitHub or GitLab repository URLs, one per line. Accepted formats: full URL or user/repo.",
     "tooltip_ai_model": "Select the Ollama model for generating summaries. Requires Ollama running locally.",
     "tooltip_file_reputation": "Select local files to check reputation. Only the SHA-256 hash is sent, never the file itself.",
-
     "wizard_title": "Welcome to ThreatDeflect",
     "wizard_description": "To get started, configure at least one API key. VirusTotal is recommended as the primary intelligence source.",
     "wizard_vt_label": "VirusTotal Key (required):",
@@ -154,16 +147,26 @@
     "wizard_skip_button": "Skip (configure later)",
     "wizard_error_no_vt": "VirusTotal key is required for most analyses.",
     "wizard_success": "Settings saved! You can change them in Settings at any time.",
-
     "error_api_key_missing": "API key not configured. Go to Settings > API Keys to add it.",
     "error_ollama_not_running": "Ollama not found. Check if it's running and the endpoint is correct in Settings.",
     "error_network_timeout": "Connection timeout. Check your internet and try again.",
     "error_no_results": "No results found. Check that targets are valid and API keys are configured.",
-
     "wizard_github_label": "GitHub Token (recommended):",
     "wizard_github_placeholder": "ghp_... (Personal Access Token)",
     "wizard_github_hint": "Without token: 60 requests/hour limit. With token: 5,000/hour. Required for scanning large repositories. Create at github.com/settings/tokens (scope: public_repo).",
-
     "rate_limit_title": "GitHub API Rate Limit",
-    "rate_limit_warning": "Warning: only {remaining}/{limit} GitHub API requests remaining. Limit resets at {reset_time}.\n\nDo you want to continue anyway?"
+    "rate_limit_warning": "Warning: only {remaining}/{limit} GitHub API requests remaining. Limit resets at {reset_time}.\n\nDo you want to continue anyway?",
+    "cli_repo_option_paranoid_help": "Include medium-confidence items (normally only in the Review sheet) in the report.",
+    "cli_repo_option_fail_on_help": "Exit with code 2 when a finding at or above this severity exists: critical, high, medium, low or none.",
+    "cli_repo_summary_title": "Scan summary",
+    "cli_repo_no_findings": "No high-confidence findings.",
+    "cli_repo_review_pending": "{count} medium-confidence items are in the report's Review sheet.",
+    "cli_repo_fail_on_triggered": "Findings at or above {severity} severity were found.",
+    "cli_error_invalid_fail_on": "Invalid value for --fail-on: {value}. Use critical, high, medium, low or none.",
+    "cli_col_severity": "Severity",
+    "cli_col_type": "Type",
+    "cli_col_location": "Location",
+    "cli_col_evidence": "Evidence",
+    "cli_more_findings": "… and {count} more findings in the report.",
+    "cli_repo_example4_desc": "Scan a local directory before committing and fail CI on HIGH or above"
 }

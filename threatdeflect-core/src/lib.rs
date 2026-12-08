@@ -20,16 +20,19 @@
 //! let rules = vec![
 //!     ("AWS Key".to_string(), r"AKIA[0-9A-Z]{16}".to_string()),
 //! ];
-//! let analyzer = SecretAnalyzer::new(rules, Vec::<(String, String)>::new()).unwrap();
-//! let result = analyzer.analyze_content("key = AKIAIOSFODNN7EXAMPLE1", "config.py", "config.py");
+//! let analyzer = SecretAnalyzer::new(rules, Vec::<(String, String)>::new())?;
+//! let result = analyzer.analyze_content(concat!("key = 'AKIA", "Z7QM4KXV2HJD5NPR'"), "config.py", "config.py");
 //! assert!(!result.findings.is_empty());
+//! # Ok::<(), threatdeflect_core::AnalyzerError>(())
 //! ```
 
 pub mod analyzer;
 pub mod confidence;
 pub mod context;
 pub mod error;
+pub mod heuristics;
 pub mod types;
+pub mod validators;
 pub mod walker;
 
 pub use analyzer::SecretAnalyzer;

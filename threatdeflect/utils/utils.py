@@ -12,6 +12,41 @@ from pathlib import Path
 from typing import List, Set, Tuple, Any, Dict, Optional
 from urllib.parse import urlparse
 
+import keyring
+
+KEYRING_SERVICE = "vtotalscan"
+ENV_KEY_PREFIX = "THREATDEFLECT_"
+_KEYRING_WARNED: Set[str] = set()
+
+
+def secret_env_name(key_name: str) -> str:
+    return f"{ENV_KEY_PREFIX}{key_name.upper()}"
+
+
+def get_secret(key_name: str) -> Optional[str]:
+    env_value = os.environ.get(secret_env_name(key_name), "").strip()
+    if env_value:
+        return env_value
+    try:
+        return keyring.get_password(KEYRING_SERVICE, key_name)
+    except Exception as exc:
+        if not _KEYRING_WARNED:
+            _KEYRING_WARNED.add(type(exc).__name__)
+            logging.warning(
+                "Keyring do sistema indisponível (%s). Configure as chaves por variáveis de ambiente %s*.",
+                type(exc).__name__, ENV_KEY_PREFIX,
+            )
+        return None
+
+
+def set_secret(key_name: str, value: str) -> bool:
+    try:
+        keyring.set_password(KEYRING_SERVICE, key_name, value)
+        return True
+    except Exception as exc:
+        logging.error("Não foi possível salvar '%s' no keyring do sistema (%s).", key_name, type(exc).__name__)
+        return False
+
 def get_config_path() -> Path:
     app_name = "ThreatDeflect"
     config_dir: Path
@@ -186,7 +221,11 @@ def parse_repo_urls(text: str) -> Tuple[List[str], List[str], List[str]]:
             continue
         
         normalized_url = ""
-        if full_match := full_url_pattern.match(processed_line):
+        expanded = os.path.expanduser(processed_line)
+        explicit_local = processed_line.startswith((".", "/", "~")) or os.path.isabs(expanded)
+        if os.path.isdir(expanded) and (explicit_local or not shorthand_pattern.match(processed_line)):
+            normalized_url = os.path.realpath(expanded)
+        elif full_match := full_url_pattern.match(processed_line):
             domain = full_match.group(1).lower()
             repo_path = full_match.group(2).removesuffix('.git')
             normalized_url = f"https://{domain}/{repo_path}"

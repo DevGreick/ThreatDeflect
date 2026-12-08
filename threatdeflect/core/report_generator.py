@@ -22,6 +22,7 @@ import hashlib
 import logging
 import re
 from typing import Dict, Any, List, Optional, Tuple
+from html import escape as _html_escape
 from urllib.parse import quote
 import xlsxwriter
 from reportlab.lib import colors
@@ -37,6 +38,10 @@ from xlsxwriter.workbook import Workbook
 from xlsxwriter.worksheet import Worksheet
 
 from threatdeflect.utils.utils import defang_ioc, resource_path, safe_get, detect_visual_spoofing
+
+
+def xml_escape(value: str) -> str:
+    return _html_escape(value, quote=False)
 
 
 class ReportGenerator:
@@ -170,7 +175,7 @@ class ReportGenerator:
             row += 1
 
         row += 1
-        ws.merge_range(f'A{row + 1}:B{row + 1}', "Análise de Riscos (IA)", section_fmt)
+        ws.merge_range(f'A{row + 1}:B{row + 1}', "Análise de Riscos", section_fmt)
         ws.set_row(row, 22)
         row += 1
 
@@ -178,49 +183,102 @@ class ReportGenerator:
         ws.set_row(row, max(num_lines * 12, 200))
         ws.merge_range(f'A{row + 1}:B{row + 1}', self.executive_summary, summary_fmt)
 
+    @staticmethod
+    def _write_repo_cell(ws: Any, cell: str, repo_url: str, formats: Dict[str, Format]) -> None:
+        if repo_url.startswith(("http://", "https://")):
+            ws.write_url(cell, repo_url, formats['url'], repo_url)
+        else:
+            ws.write(cell, repo_url, formats['cell'])
+
+    @staticmethod
+    def _severity_format(severity: str, formats: Dict[str, Format]) -> Format:
+        return {
+            'CRITICAL': formats['score_crit'], 'HIGH': formats['score_high'], 'MEDIUM': formats['score_med'],
+        }.get(severity, formats['cell'])
+
     def _write_repo_summary_sheet(self, workbook: Workbook, formats: Dict[str, Format]) -> None:
-        """Escreve uma planilha de resumo para os repositórios analisados."""
         ws = workbook.add_worksheet("Repo - Resumo")
-        headers = ["Repositório URL", "Risco"]
+        headers = [
+            "Repositório", "Risco", "CRITICAL", "HIGH", "MEDIUM", "LOW", "Em revisão",
+            "Arquivos analisados", "Arquivos ignorados", "Observações",
+        ]
         ws.write_row('A1', headers, formats['header'])
-        ws.set_column('A:A', 60); ws.set_column('B:B', 15)
+        ws.set_column('A:A', 60); ws.set_column('B:B', 12); ws.set_column('C:I', 13); ws.set_column('J:J', 80)
+        ws.freeze_panes(1, 0)
 
         for row_num, res in enumerate(self.repo_results, 2):
             score = res.get('risk_score', 0)
             score_format = formats['score_crit'] if score > 90 else (formats['score_high'] if score > 70 else (formats['score_med'] if score > 40 else formats['cell']))
-            repo_url = res.get('url', '')
-            ws.write_url(f'A{row_num}', repo_url, formats['url'], repo_url)
+            findings = res.get('findings', [])
+            stats = res.get('stats', {}) or {}
+            self._write_repo_cell(ws, f'A{row_num}', res.get('url', ''), formats)
             ws.write(f'B{row_num}', f"{score}/100", score_format)
+            for column, level in zip("CDEF", ("CRITICAL", "HIGH", "MEDIUM", "LOW")):
+                ws.write(f'{column}{row_num}', sum(1 for f in findings if f.get('severity') == level), formats['cell'])
+            ws.write(f'G{row_num}', len(res.get('review', [])), formats['cell'])
+            ws.write(f'H{row_num}', stats.get('files_inspected', ''), formats['cell'])
+            ws.write(f'I{row_num}', stats.get('files_ignored', ''), formats['cell'])
+            ws.write(f'J{row_num}', "\n".join(res.get('notes', [])), formats['wrap'])
 
     def _write_repo_findings_sheet(self, workbook: Workbook, formats: Dict[str, Format]) -> None:
-        """Escreve os achados de segurança dos repositórios em uma planilha."""
         ws = workbook.add_worksheet("Repo - Achados")
-        headers = ["Repositório URL", "Severidade", "Descrição", "Tipo do Achado", "Arquivo"]
+        headers = [
+            "Repositório", "Severidade", "Confiança", "Tipo do Achado", "Arquivo", "Linha",
+            "Evidência (mascarada)", "Descrição", "Ocorrências", "Fingerprint",
+        ]
         ws.write_row('A1', headers, formats['header'])
-        ws.set_column('A:A', 60); ws.set_column('B:B', 15); ws.set_column('C:C', 50); ws.set_column('D:D', 30); ws.set_column('E:E', 50)
+        ws.set_column('A:A', 45); ws.set_column('B:C', 12); ws.set_column('D:D', 28); ws.set_column('E:E', 50)
+        ws.set_column('F:F', 8); ws.set_column('G:G', 45); ws.set_column('H:H', 55); ws.set_column('I:I', 30)
+        ws.set_column('J:J', 20)
+        ws.freeze_panes(1, 0)
 
         row_num = 2
         for res in self.repo_results:
             repo_url = res.get('url', '')
             if not res.get('findings'):
-                ws.write_url(f'A{row_num}', repo_url, formats['url'], repo_url)
-                ws.write_row(f'B{row_num}', ["Nenhum achado", "-", "-", "-"], formats['cell'])
+                self._write_repo_cell(ws, f'A{row_num}', repo_url, formats)
+                ws.write_row(f'B{row_num}', ["Nenhum achado", "-", "-", "-", "-", "-", "-", "-", "-"], formats['cell'])
                 row_num += 1
                 continue
 
             for finding in res.get('findings', []):
                 severity = finding.get('severity', 'N/A')
-                sev_format = formats['cell']
-                if severity == 'CRITICAL': sev_format = formats['score_crit']
-                elif severity == 'HIGH': sev_format = formats['score_high']
-                elif severity == 'MEDIUM': sev_format = formats['score_med']
-
-                ws.write_url(f'A{row_num}', repo_url, formats['url'], repo_url)
-                ws.write(f'B{row_num}', severity, sev_format)
-                ws.write(f'C{row_num}', finding.get('description'), formats['wrap'])
+                confidence = finding.get('confidence')
+                locations = finding.get('locations') or []
+                self._write_repo_cell(ws, f'A{row_num}', repo_url, formats)
+                ws.write(f'B{row_num}', severity, self._severity_format(severity, formats))
+                ws.write(f'C{row_num}', f"{confidence:.0%}" if isinstance(confidence, (int, float)) else "-", formats['cell'])
                 ws.write(f'D{row_num}', finding.get('type'), formats['wrap'])
                 ws.write(f'E{row_num}', finding.get('file'), formats['wrap'])
+                ws.write(f'F{row_num}', finding.get('line') or "-", formats['cell'])
+                ws.write(f'G{row_num}', finding.get('evidence') or "-", formats['wrap'])
+                ws.write(f'H{row_num}', finding.get('description'), formats['wrap'])
+                ws.write(f'I{row_num}', "\n".join(locations) if locations else "1", formats['wrap'])
+                ws.write(f'J{row_num}', finding.get('fingerprint') or "-", formats['cell'])
                 row_num += 1
+        ws.autofilter(0, 0, max(row_num - 2, 1), len(headers) - 1)
+
+    def _write_repo_review_sheet(self, workbook: Workbook, formats: Dict[str, Format]) -> None:
+        items = [(res.get('url', ''), item) for res in self.repo_results for item in res.get('review', [])]
+        if not items:
+            return
+        ws = workbook.add_worksheet("Repo - Revisão")
+        headers = ["Repositório", "Confiança", "Tipo", "Arquivo", "Linha", "Evidência (mascarada)", "Motivo", "Fingerprint"]
+        ws.write_row('A1', headers, formats['header'])
+        ws.set_column('A:A', 45); ws.set_column('B:B', 12); ws.set_column('C:C', 28); ws.set_column('D:D', 50)
+        ws.set_column('E:E', 8); ws.set_column('F:F', 45); ws.set_column('G:G', 40); ws.set_column('H:H', 20)
+        ws.freeze_panes(1, 0)
+        for row_num, (repo_url, item) in enumerate(items, 2):
+            confidence = item.get('confidence')
+            self._write_repo_cell(ws, f'A{row_num}', repo_url, formats)
+            ws.write(f'B{row_num}', f"{confidence:.0%}" if isinstance(confidence, (int, float)) else "-", formats['cell'])
+            ws.write(f'C{row_num}', item.get('type'), formats['wrap'])
+            ws.write(f'D{row_num}', item.get('file'), formats['wrap'])
+            ws.write(f'E{row_num}', item.get('line') or "-", formats['cell'])
+            ws.write(f'F{row_num}', item.get('evidence') or "-", formats['wrap'])
+            ws.write(f'G{row_num}', item.get('reason') or "-", formats['wrap'])
+            ws.write(f'H{row_num}', item.get('fingerprint') or "-", formats['cell'])
+        ws.autofilter(0, 0, len(items), len(headers) - 1)
 
     def _write_repo_dependencies_sheet(self, workbook: Workbook, formats: Dict[str, Format]) -> None:
         ws = workbook.add_worksheet("Repo - Dependências")
@@ -235,7 +293,7 @@ class ReportGenerator:
                 repo_url = res.get('url')
                 for file, packages in res.get('dependencies', {}).items():
                     for package in packages:
-                        ws.write_url(f'A{row_num}', repo_url or '', formats['url'], repo_url or '')
+                        self._write_repo_cell(ws, f'A{row_num}', repo_url or '', formats)
                         ws.write(f'B{row_num}', file, formats['cell'])
                         if isinstance(package, dict):
                             ws.write(f'C{row_num}', package.get('name', ''), formats['wrap'])
@@ -268,7 +326,7 @@ class ReportGenerator:
                     if vt_malicious is not None and vt_malicious > 0:
                         score_format = formats['score_high']
 
-                    ws.write_url(f'A{row_num}', repo_url or '', formats['url'], repo_url or '')
+                    self._write_repo_cell(ws, f'A{row_num}', repo_url or '', formats)
 
                     if warning_type := self.spoofing_warnings.get(ioc_string):
                         text_to_write = f"⚠️ ALERTA ({warning_type}): {defang_ioc(ioc_string)}"
@@ -412,6 +470,7 @@ class ReportGenerator:
                 if self.repo_results:
                     self._write_repo_summary_sheet(workbook, formats)
                     self._write_repo_findings_sheet(workbook, formats)
+                    self._write_repo_review_sheet(workbook, formats)
                     self._write_repo_dependencies_sheet(workbook, formats)
                     self._write_repo_iocs_sheet(workbook, formats)
                 
@@ -558,7 +617,8 @@ class ReportGenerator:
             elif line.startswith('## '):
                 story.append(Paragraph(line.lstrip('# ').strip(), styles['h2']))
             elif line.startswith(('-', '•')) or re.match(r'^[0-9]+\.', line):
-                p_text = f"&nbsp;&nbsp;•&nbsp;&nbsp;{re.sub(r'^[0-9-•.]+\\s*', '', line)}"
+                bullet_text = re.sub(r'^[0-9-•.]+\s*', '', line)
+                p_text = f"&nbsp;&nbsp;•&nbsp;&nbsp;{bullet_text}"
                 story.append(Paragraph(p_text, styles['Justify']))
             elif line:
                 story.append(Paragraph(line, styles['Justify']))
@@ -763,7 +823,7 @@ class ReportGenerator:
 
             if not findings_list:
                 table_data.append([
-                    Paragraph(defang_ioc(repo_url), styles['TableCell']),
+                    Paragraph(xml_escape(defang_ioc(repo_url)), styles['TableCell']),
                     Paragraph(risk_text, styles['TableCell']),
                     Paragraph("-", styles['TableCell']),
                     Paragraph("Nenhum achado", styles['TableCell']),
@@ -775,13 +835,19 @@ class ReportGenerator:
             for finding in findings_list:
                 severity = finding.get('severity', 'N/A')
                 sev_color = self.SEVERITY_COLORS.get(severity, HexColor('#000000'))
-                sev_style = f"<font color='{sev_color.hexval()}'><b>{severity}</b></font>"
+                sev_style = f"<font color='{sev_color.hexval()}'><b>{xml_escape(str(severity))}</b></font>"
+                location = str(finding.get('file', 'N/A'))
+                if finding.get('line'):
+                    location = f"{location}:{finding['line']}"
+                detail = f"<b>{xml_escape(str(finding.get('type', '')))}</b><br/>{xml_escape(str(finding.get('description', 'N/A')))}"
+                if finding.get('evidence'):
+                    detail += f"<br/><font size='7' color='#475569'>{xml_escape(str(finding['evidence']))}</font>"
                 table_data.append([
-                    Paragraph(defang_ioc(repo_url), styles['TableCell']),
+                    Paragraph(xml_escape(defang_ioc(repo_url)), styles['TableCell']),
                     Paragraph(risk_text, styles['TableCell']),
                     Paragraph(sev_style, styles['TableCell']),
-                    Paragraph(finding.get('description', 'N/A'), styles['TableCell']),
-                    Paragraph(f"<i>{finding.get('file', 'N/A')}</i>", styles['TableCell']),
+                    Paragraph(detail, styles['TableCell']),
+                    Paragraph(f"<i>{xml_escape(location)}</i>", styles['TableCell']),
                 ])
                 row_severity_colors.append(severity)
 

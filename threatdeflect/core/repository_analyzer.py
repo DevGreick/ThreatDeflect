@@ -1,43 +1,173 @@
+import fnmatch
+import hashlib
 import json
 import logging
 import os
+import posixpath
 import re
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Dict, Callable, Optional, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import yaml
 
 from threatdeflect.api.api_client import ApiClient
-from threatdeflect.core.secret_validator import validate_finding
 from threatdeflect.utils.utils import resource_path
 
 try:
-    from threatdeflect_rs import RustAnalyzer
+    from threatdeflect_rs import RustAnalyzer, file_context, is_secret_like, is_trusted_installer, list_files
 except ImportError as e:
     logging.critical(f"Falha ao importar threatdeflect_rs: {e}")
     raise
 
+ENGINE_VERSION = "precision-1"
+IGNORE_FILE_NAME = ".threatdeflectignore"
+LOCAL_MAX_FILE_SIZE = 1_048_576
+
+SIGNAL_TYPES = frozenset({"High Entropy String", "Suspicious JS Keyword"})
+STRONG_EXECUTION_TYPES = frozenset({
+    "Remote Code Loading", "Encoded Payload Execution", "Obfuscated JavaScript", "Remote Script Execution",
+})
+HIDDEN_IOC_TYPES = frozenset({
+    "Hidden IOC (Base64)", "Hidden IOC (Hex)", "Hidden IOC (URL Encoded)", "Hidden IOC (Char Array)",
+})
+REVEALABLE_TYPES = frozenset({
+    "Remote Script Execution", "Suspicious Command", "PowerShell Encoded", "Cloud Metadata SSRF",
+    "Crypto Mining", "JNDI Injection", "Encoded Payload Execution", "Docker Socket Mount",
+    "NPM Dangerous Hook", "SSH Key Injection", "Crontab Injection", "Sensitive File Access",
+    "Tunnel Service URL", "Unsafe Deserialization", "Remote Code Loading", "Paste Service C2",
+    "Trojan Source", "Invisible Whitespace", "Obfuscated JavaScript", "Suspicious JS Keyword",
+    "Hidden IOC (Base64)", "Hidden IOC (Hex)", "Hidden IOC (Char Array)",
+})
+
+INSTALL_HOOKS = frozenset({
+    "preinstall", "install", "postinstall", "prepare", "prepublish", "preuninstall", "postuninstall",
+})
+HOOK_PAYLOAD_PATTERN = re.compile(
+    r"(?i)\b(curl|wget|invoke-webrequest|iwr|invoke-expression|iex|certutil|bitsadmin|nc|ncat)\b"
+    r"|node\s+-e\b|\beval\b|base64|powershell|https?://|\|\s*(?:ba|z)?sh\b|/dev/tcp/"
+)
+REMOTE_PIPE_PATTERN = re.compile(r"(?i)\b(curl|wget|fetch)\b[^|]*\|\s*(?:sudo\s+)?(sh|bash|zsh|node|python[23]?)\b")
+URL_PATTERN = re.compile(r"https?://[^\s'\"|;)]+")
+LOCAL_HOOK_SCRIPT = re.compile(
+    r"\b(?:node|sh|bash|python3?|ruby|perl)\s+(?:-\S+\s+)*([\w./-]+\.(?:js|cjs|mjs|sh|py|rb|pl))\b"
+)
+HOOK_REVIEW_CONFIDENCE = 0.5
+HOOK_ESCALATED_CONFIDENCE = 0.85
+
+TEMPLATE_ENV_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults", ".test", ".tpl", ".ci", ".testing")
+SECRET_KEY_NAME = re.compile(
+    r"(?i)(secret|token|passw|pwd|api_?key|apikey|private_?key|credential|access_?key|client_?secret|"
+    r"\bdsn\b|database_url|connection_?string|auth_?key|signing_?key|encryption_?key)"
+)
+NON_SECRET_KEY_NAME = re.compile(r"(?i)(_file$|_path$|_url_template|_length$|_ttl$|_expir|_timeout$|_name$|_header$|_field$|_param$|_env$)")
+CONFIG_LINE = re.compile(r"^\s*(?:-\s+)?(?:export\s+)?([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(.+?)\s*$")
+I18N_HINTS = ("messages", "/i18n/", "/locale", "/lang/", "translation", "strings")
+CONFIG_YAML_PREFIXES = (
+    "application", "database", "secrets", "docker-compose", "compose", "values", "settings", "credentials",
+)
+
+CREDENTIAL_FILE_PATTERNS: Dict[str, re.Pattern] = {
+    ".git-credentials": re.compile(r"https?://[^:\s/]+:([^@\s]+)@"),
+    ".netrc": re.compile(r"(?i)\bpassword\s+(\S+)"),
+    "_netrc": re.compile(r"(?i)\bpassword\s+(\S+)"),
+    ".pgpass": re.compile(r"(?m)^[^:#\s]+:[^:\s]*:[^:\s]*:[^:\s]+:(\S+)$"),
+    ".htpasswd": re.compile(r"(?m)^[^:\s]+:((?:\$apr1\$|\$2[aby]\$|\{SHA\}|\$5\$|\$6\$)\S+)"),
+    ".npmrc": re.compile(r"(?i)(?:_authToken|_password|_auth)\s*=\s*(\S+)"),
+    ".pypirc": re.compile(r"(?im)^\s*password\s*[=:]\s*(\S+)"),
+    ".s3cfg": re.compile(r"(?i)secret_key\s*=\s*(\S+)"),
+    ".boto": re.compile(r"(?i)aws_secret_access_key\s*=\s*(\S+)"),
+    "credentials": re.compile(r"(?i)aws_secret_access_key\s*=\s*(\S+)"),
+    "kubeconfig": re.compile(r"(?im)^\s*(?:token|client-key-data|password)\s*:\s*(\S+)"),
+    "kube_config": re.compile(r"(?im)^\s*(?:token|client-key-data|password)\s*:\s*(\S+)"),
+    "kubeconfig.yaml": re.compile(r"(?im)^\s*(?:token|client-key-data|password)\s*:\s*(\S+)"),
+    "master.key": re.compile(r"^([a-f0-9]{32})\s*$"),
+}
+ALWAYS_SENSITIVE_FILES = {
+    ".bash_history": "MEDIUM", ".zsh_history": "MEDIUM", ".mysql_history": "MEDIUM",
+    ".psql_history": "MEDIUM", ".python_history": "MEDIUM", ".node_repl_history": "MEDIUM",
+    ".irb_history": "MEDIUM", "terraform.tfstate": "HIGH", "terraform.tfstate.backup": "HIGH",
+}
+
+LONG_TOKEN = re.compile(r"[A-Za-z0-9+/=_\-.]{12,}+(?!…)")
+PEM_HEADER = re.compile(r"-----BEGIN [A-Z ]+-----")
+KNOWN_TOKEN = re.compile(
+    r"\b(?:gh[pousr]_|github_pat_|glpat-|xox[baprs]-|[sr]k_live_|sk-|AKIA|ASIA|AIza|npm_|pypi-|hf_|SG\.)"
+    r"[A-Za-z0-9_\-.]{8,}"
+)
+ASSIGNED_VALUE = re.compile(
+    r"""(?:=>|:=|[:=])\s*(?:"([^"]{4,})"|'([^']{4,})'|`([^`]{4,})`|["'`]?([^"'`\s,;]{4,}))"""
+)
+URL_PASSWORD = re.compile(r"://[^:/\s@]*:([^@\s/]{4,})@")
+
+
+def _mask_token(token: str) -> str:
+    return f"{token[:min(4, len(token) // 4)]}…[{len(token)}]"
+
+
+def secret_values(match: str) -> List[str]:
+    credentials = [m.group(1) for m in URL_PASSWORD.finditer(match)]
+    if credentials:
+        return credentials
+    stripped = match.strip()
+    if stripped.lower().startswith(("http://", "https://")):
+        tail = stripped.rstrip("/").rsplit("/", 1)[-1]
+        return [tail] if len(tail) >= 8 else [stripped]
+    values = [next(group for group in m.groups() if group) for m in ASSIGNED_VALUE.finditer(match)]
+    return values or ([stripped] if stripped else [])
+
+
+def mask_evidence(value: str, finding_type: str, secrets: Optional[List[str]] = None) -> str:
+    cleaned = " ".join(value.split())
+    for secret in sorted(set(secrets or []), key=len, reverse=True):
+        if len(secret) >= 4:
+            cleaned = cleaned.replace(secret, _mask_token(secret))
+    cleaned = KNOWN_TOKEN.sub(lambda m: _mask_token(m.group()), cleaned)
+    if finding_type in REVEALABLE_TYPES:
+        return cleaned[:160]
+    return LONG_TOKEN.sub(
+        lambda m: _mask_token(m.group()) if is_secret_like(m.group().strip("=")) else m.group(), cleaned
+    )[:160]
+
+
 class RepositoryAnalyzer:
     MAX_IOC_CHECKS: int = 50
     MAX_AI_CHECKS: int = 50
-    CONFIDENCE_AUTO_DISCARD: float = 0.15
-    CONFIDENCE_AUTO_ACCEPT: float = 0.70
-    CONFIDENCE_AI_LOW: float = 0.15
-    CONFIDENCE_AI_HIGH: float = 0.70
+    REPORT_THRESHOLD: float = 0.60
+    REVIEW_THRESHOLD: float = 0.30
+    CONFIDENCE_AUTO_DISCARD: float = REVIEW_THRESHOLD
+    CONFIDENCE_AUTO_ACCEPT: float = REPORT_THRESHOLD
 
-    def __init__(self, repo_url: str, api_client: ApiClient, status_callback: Optional[Callable[[str], None]] = None, cached_data: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(
+        self,
+        repo_url: str,
+        api_client: ApiClient,
+        status_callback: Optional[Callable[[str], None]] = None,
+        cached_data: Optional[Dict[str, Any]] = None,
+        include_low_confidence: bool = False,
+    ) -> None:
         self.repo_url = repo_url
         self.api_client = api_client
-        self.results: Dict[str, Any] = {"url": repo_url, "risk_score": 0, "findings": [], "dependencies": {}, "extracted_iocs": []}
+        self.results: Dict[str, Any] = {
+            "url": repo_url, "risk_score": 0, "findings": [], "review": [], "notes": [],
+            "dependencies": {}, "extracted_iocs": [], "stats": {},
+        }
         self.status_callback = status_callback
         self.cached_data = cached_data or {}
+        self.include_low_confidence = include_low_confidence
+        self.local_root: Optional[str] = os.path.abspath(repo_url) if os.path.isdir(repo_url) else None
         self.ignore_dirs: List[str] = []
         self.ignore_files: List[str] = []
         self.interesting_extensions: List[str] = []
         self.sensitive_filenames: List[str] = []
         self.dependency_files: List[str] = []
+        self.dependency_files_lower: Set[str] = set()
         self.severity_map: Dict[str, str] = {}
         self.candidates_for_ai_validation: List[Dict[str, Any]] = []
+        self.signals: List[Dict[str, Any]] = []
+        self.ignore_globs: List[str] = []
+        self.ignored_fingerprints: Set[str] = set()
+        self.ignored_rules: Set[str] = set()
         self.rust_analyzer: Optional[RustAnalyzer] = None
         self._load_config_from_yaml()
 
@@ -47,23 +177,22 @@ class RepositoryAnalyzer:
             with open(rules_path, 'r', encoding='utf-8') as f:
                 config = yaml.safe_load(f)
 
-            self.ignore_dirs = config.get('ignore_patterns', {}).get('directories', [])
-            self.ignore_files = config.get('ignore_patterns', {}).get('files', [])
+            self.ignore_dirs = [d.lower() for d in config.get('ignore_patterns', {}).get('directories', [])]
+            self.ignore_files = [f.lower() for f in config.get('ignore_patterns', {}).get('files', [])]
             self.interesting_extensions = config.get('file_scan_targets', {}).get('interesting_extensions', [])
-            self.sensitive_filenames = config.get('file_scan_targets', {}).get('sensitive_filenames', [])
+            self.sensitive_filenames = [f.lower() for f in config.get('file_scan_targets', {}).get('sensitive_filenames', [])]
             self.dependency_files = config.get('file_scan_targets', {}).get('dependency_files', [])
+            self.dependency_files_lower = {d.lower() for d in self.dependency_files}
             self.severity_map = config.get('severity_map', {})
 
             rules_map: Dict[str, str] = {}
             suspicious_map: Dict[str, str] = {}
-
+            suspicious_keywords = ("command", "execution", "c2", "loading", "injection", "hook", "mount", "deserialization")
             for rule in config.get('rules', []):
                 rule_id = rule.get('id')
                 pattern = rule.get('pattern')
                 if not rule_id or not pattern:
                     continue
-
-                suspicious_keywords = ("command", "execution", "c2", "loading", "injection", "hook", "mount", "deserialization", "whitespace")
                 if any(kw in rule_id.lower() for kw in suspicious_keywords):
                     suspicious_map[rule_id] = pattern
                 else:
@@ -79,21 +208,346 @@ class RepositoryAnalyzer:
         if self.status_callback:
             self.status_callback(message)
 
-    def _add_finding(self, description: str, file_path: str, finding_type: str, severity: Optional[str] = None) -> None:
+    def _add_note(self, message: str) -> None:
+        if message not in self.results["notes"]:
+            self.results["notes"].append(message)
+
+    def _add_finding(self, description: str, file_path: str, finding_type: str, severity: Optional[str] = None, **extra: Any) -> None:
         final_severity = severity or self.severity_map.get(finding_type, "LOW")
         finding = {"severity": final_severity, "description": description, "file": file_path, "type": finding_type}
-
+        finding.update(extra)
         is_duplicate = any(
             f["type"] == finding_type and f["file"] == file_path and f["description"] == description
             for f in self.results["findings"]
         )
-
         if not is_duplicate:
             self.results["findings"].append(finding)
+
+    def _load_ignore_file(self, content: str) -> None:
+        for raw_line in content.splitlines():
+            line = raw_line.split('#', 1)[0].strip()
+            if not line:
+                continue
+            if line.lower().startswith("fingerprint:"):
+                self.ignored_fingerprints.add(line.split(":", 1)[1].strip().lower())
+            elif line.lower().startswith("rule:"):
+                self.ignored_rules.add(line.split(":", 1)[1].strip().lower())
+            else:
+                self.ignore_globs.append(line.lstrip("/"))
+
+    def _is_path_ignored(self, path: str, name_lower: str) -> bool:
+        normalized = "/" + path.replace("\\", "/").lower()
+        if any(pattern in normalized for pattern in self.ignore_dirs):
+            return True
+        if name_lower not in self.dependency_files_lower and name_lower not in self.sensitive_filenames:
+            for entry in self.ignore_files:
+                if name_lower == entry or (entry.startswith(".") and name_lower.endswith(entry)):
+                    return True
+        return any(fnmatch.fnmatch(path, glob) or fnmatch.fnmatch(path, glob.rstrip("/") + "/*") for glob in self.ignore_globs)
+
+    def _fingerprint(self, finding_type: str, file_path: str, match: str) -> str:
+        return hashlib.sha256(f"{finding_type}|{file_path}|{match}".encode("utf-8", "replace")).hexdigest()[:16]
+
+    def _is_suppressed(self, finding: Dict[str, Any]) -> bool:
+        return (
+            finding.get("fingerprint", "") in self.ignored_fingerprints
+            or finding.get("type", "").lower() in self.ignored_rules
+        )
+
+    def _prepare_rust_finding(self, finding: Dict[str, Any], lines: List[str]) -> None:
+        match = finding.get("match_content", "")
+        line_number = finding.get("line", 0)
+        finding["fingerprint"] = self._fingerprint(finding["type"], finding["file"], match)
+        finding["value_id"] = hashlib.sha256(f"{finding['type']}|{match}".encode("utf-8", "replace")).hexdigest()[:16]
+        if finding["type"] == "Private Key":
+            secrets = [match.split("-----")[-1]] if "-----" in match else [match]
+        elif finding["type"] in REVEALABLE_TYPES:
+            secrets = []
+        else:
+            secrets = secret_values(match)
+        header = PEM_HEADER.search(match) if finding["type"] == "Private Key" else None
+        finding["evidence"] = header.group() if header else mask_evidence(match, finding["type"], secrets)
+        source_line = lines[line_number - 1] if 0 < line_number <= len(lines) else ""
+        finding["context_line"] = mask_evidence(source_line, finding["type"], secrets + [match])[:240]
+
+    def _finalize(self, finding: Dict[str, Any]) -> Dict[str, Any]:
+        finding.pop("match_content", None)
+        finding.pop("context_line", None)
+        return finding
+
+    def _triage(self, finding: Dict[str, Any], sink: List[Dict[str, Any]]) -> None:
+        if self._is_suppressed(finding):
+            return
+        confidence = finding.get("confidence", 0.0)
+        if confidence >= self.REPORT_THRESHOLD:
+            sink.append(self._finalize(finding))
+        elif confidence >= self.REVIEW_THRESHOLD:
+            self.candidates_for_ai_validation.append(finding)
+        else:
+            logging.debug(f"Descartado (conf={confidence:.2f}): {finding.get('type')} em {finding.get('file')}")
+
+    def _is_config_secret_target(self, name_lower: str, path_lower: str) -> bool:
+        if name_lower.startswith(".env") or name_lower == ".envrc":
+            return not name_lower.endswith(TEMPLATE_ENV_SUFFIXES)
+        if any(hint in path_lower for hint in I18N_HINTS):
+            return False
+        extension = os.path.splitext(name_lower)[1]
+        if extension in (".properties", ".ini", ".cfg", ".tfvars"):
+            return True
+        if extension in (".yml", ".yaml"):
+            return name_lower.startswith(CONFIG_YAML_PREFIXES)
+        return False
+
+    def _scan_config_secrets(
+        self, content: str, file_path: str, name_lower: str, context_name: str,
+        multiplier: float, busy_lines: Set[int],
+    ) -> List[Dict[str, Any]]:
+        if not self._is_config_secret_target(name_lower, "/" + file_path.lower()):
+            return []
+        findings: List[Dict[str, Any]] = []
+        seen_keys: Set[str] = set()
+        for line_number, raw_line in enumerate(content.splitlines(), 1):
+            stripped = raw_line.strip()
+            if not stripped or stripped.startswith(("#", ";", "//")) or line_number in busy_lines:
+                continue
+            if "threatdeflect:ignore" in stripped.lower():
+                continue
+            match = CONFIG_LINE.match(raw_line)
+            if not match:
+                continue
+            key, value = match.group(1), match.group(2)
+            if not SECRET_KEY_NAME.search(key) or NON_SECRET_KEY_NAME.search(key) or key in seen_keys:
+                continue
+            value = re.split(r"\s+#", value, maxsplit=1)[0].strip().strip("'\"")
+            if not value or value.startswith(("!", "ENC(", "vault:", "{", "[", "&", "*")):
+                continue
+            if not is_secret_like(value):
+                continue
+            seen_keys.add(key)
+            finding = {
+                "type": "Secret in Config File",
+                "severity": self.severity_map.get("Secret in Config File", "HIGH"),
+                "description": f"Valor sensível atribuído a '{key}' em arquivo de configuração",
+                "file": file_path,
+                "line": line_number,
+                "confidence": round(0.75 * multiplier, 3),
+                "file_context": context_name,
+                "match_content": value,
+            }
+            finding["fingerprint"] = self._fingerprint(finding["type"], file_path, f"{key}={value}")
+            finding["value_id"] = hashlib.sha256(f"{finding['type']}|{value}".encode("utf-8", "replace")).hexdigest()[:16]
+            finding["evidence"] = f"{key}={mask_evidence(value, finding['type'], [value])}"
+            finding["context_line"] = finding["evidence"]
+            findings.append(finding)
+        return findings
+
+    def _scan_credential_file(
+        self, content: str, file_path: str, name_lower: str, context_name: str,
+        multiplier: float, has_private_key: bool, busy_lines: Set[int],
+    ) -> List[Dict[str, Any]]:
+        path_lower = file_path.replace("\\", "/").lower()
+        if name_lower in ALWAYS_SENSITIVE_FILES and len(content.strip()) > 20:
+            severity = ALWAYS_SENSITIVE_FILES[name_lower]
+            return [{
+                "type": "Sensitive File", "severity": severity,
+                "description": f"Arquivo sensível versionado: {name_lower}",
+                "file": file_path, "line": 1, "confidence": round(0.8 * multiplier, 3),
+                "file_context": context_name, "evidence": name_lower,
+                "fingerprint": self._fingerprint("Sensitive File", file_path, name_lower),
+                "value_id": self._fingerprint("Sensitive File", file_path, name_lower),
+                "match_content": name_lower, "context_line": name_lower,
+            }]
+        pattern_key = name_lower
+        if name_lower == "config.json" and path_lower.endswith(".docker/config.json"):
+            pattern = re.compile(r'"auth"\s*:\s*"([A-Za-z0-9+/=]{12,})"')
+        elif name_lower == "config" and path_lower.endswith("kube/config"):
+            pattern = CREDENTIAL_FILE_PATTERNS["kubeconfig"]
+        else:
+            pattern = CREDENTIAL_FILE_PATTERNS.get(pattern_key)
+        if pattern is None or has_private_key:
+            return []
+        for match in pattern.finditer(content):
+            value = match.group(1).strip().strip("'\"")
+            if not is_secret_like(value) and not value.startswith(("$apr1$", "$2", "{SHA}", "$5$", "$6$")):
+                continue
+            line_number = content.count("\n", 0, match.start()) + 1
+            if line_number in busy_lines:
+                continue
+            return [{
+                "type": "Sensitive File", "severity": "HIGH",
+                "description": f"Arquivo de credenciais com segredo: {name_lower}",
+                "file": file_path, "line": line_number, "confidence": round(0.85 * multiplier, 3),
+                "file_context": context_name, "evidence": mask_evidence(value, "Sensitive File", [value]),
+                "fingerprint": self._fingerprint("Sensitive File", file_path, value),
+                "value_id": hashlib.sha256(f"Sensitive File|{value}".encode("utf-8", "replace")).hexdigest()[:16],
+                "match_content": value, "context_line": name_lower,
+            }]
+        return []
+
+    def _npm_hook_findings(self, data: Dict[str, Any], file_path: str) -> List[Dict[str, Any]]:
+        findings: List[Dict[str, Any]] = []
+        scripts_block = data.get('scripts', {})
+        if not isinstance(scripts_block, dict):
+            return findings
+        for hook_name, hook_cmd in scripts_block.items():
+            if not isinstance(hook_cmd, str):
+                continue
+            urls = URL_PATTERN.findall(hook_cmd)
+            untrusted_urls = [u for u in urls if not is_trusted_installer(u)]
+            if REMOTE_PIPE_PATTERN.search(hook_cmd) and (untrusted_urls or not urls):
+                findings.append({
+                    "severity": "CRITICAL",
+                    "description": f"Script NPM baixa e executa código remoto ('{hook_name}')",
+                    "file": file_path, "type": "Remote Code Loading", "confidence": 0.9,
+                    "evidence": mask_evidence(hook_cmd, "Remote Code Loading"),
+                    "fingerprint": self._fingerprint("Remote Code Loading", file_path, hook_cmd),
+                })
+                continue
+            if hook_name not in INSTALL_HOOKS:
+                continue
+            if HOOK_PAYLOAD_PATTERN.search(hook_cmd):
+                if urls and not untrusted_urls:
+                    continue
+                findings.append({
+                    "severity": self.severity_map.get("NPM Dangerous Hook", "HIGH"),
+                    "description": f"Hook de instalação NPM executa comando de rede/shell ('{hook_name}')",
+                    "file": file_path, "type": "NPM Dangerous Hook", "confidence": 0.8,
+                    "evidence": mask_evidence(hook_cmd, "NPM Dangerous Hook"),
+                    "fingerprint": self._fingerprint("NPM Dangerous Hook", file_path, hook_cmd),
+                })
+                continue
+            if script := LOCAL_HOOK_SCRIPT.search(hook_cmd):
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(file_path), script.group(1)))
+                findings.append({
+                    "severity": self.severity_map.get("NPM Dangerous Hook", "HIGH"),
+                    "description": f"Hook de instalação '{hook_name}' executa script local ({target})",
+                    "file": file_path, "type": "NPM Dangerous Hook", "confidence": HOOK_REVIEW_CONFIDENCE,
+                    "evidence": mask_evidence(hook_cmd, "NPM Dangerous Hook"),
+                    "fingerprint": self._fingerprint("NPM Dangerous Hook", file_path, hook_cmd),
+                    "hook_target": target, "file_context": "Production",
+                })
+        return findings
+
+    def _parse_dependencies(self, content: str, file_name: str, file_path: str) -> Tuple[Dict[str, List[Any]], List[Dict[str, Any]]]:
+        local_deps: Dict[str, List[Any]] = {}
+        findings: List[Dict[str, Any]] = []
+        if file_name not in self.dependency_files:
+            return local_deps, findings
+        deps: List[Dict[str, Any]] = []
+        try:
+            if file_name == 'package.json':
+                data = json.loads(content)
+                for section in ('dependencies', 'devDependencies'):
+                    for pkg, ver in data.get(section, {}).items():
+                        deps.append({'name': pkg, 'version': ver.lstrip('^~>=<! ') if isinstance(ver, str) else ''})
+                findings.extend(self._npm_hook_findings(data, file_path))
+            elif file_name == 'package-lock.json':
+                data = json.loads(content)
+                lock_deps = data.get('packages', {}) or data.get('dependencies', {})
+                for dep_name, dep_info in lock_deps.items():
+                    clean_name = dep_name.replace('node_modules/', '').strip()
+                    if clean_name and isinstance(dep_info, dict):
+                        deps.append({'name': clean_name, 'version': dep_info.get('version', '')})
+            elif file_name == 'yarn.lock':
+                current_pkg = ''
+                for line in content.splitlines():
+                    if line and not line.startswith(' ') and not line.startswith('#'):
+                        current_pkg = line.split('@')[0].strip('"').strip()
+                    elif line.strip().startswith('version ') and current_pkg:
+                        ver = line.split('"')[1] if '"' in line else ''
+                        deps.append({'name': current_pkg, 'version': ver})
+                        current_pkg = ''
+            elif file_name == 'requirements.txt':
+                for line in content.splitlines():
+                    line = line.strip()
+                    if not line or line.startswith('#') or line.startswith('-'):
+                        continue
+                    line = re.sub(r'\[.*?\]', '', line.split(';')[0].strip())
+                    parts = re.split(r'([><=!~]+)', line, maxsplit=1)
+                    pkg = parts[0].strip()
+                    ver = parts[2].strip().lstrip('=') if len(parts) > 2 else ''
+                    if pkg:
+                        deps.append({'name': pkg, 'version': ver})
+            elif file_name == 'Pipfile.lock':
+                data = json.loads(content)
+                for section in ('default', 'develop'):
+                    for pkg, info in data.get(section, {}).items():
+                        ver = info.get('version', '').lstrip('=') if isinstance(info, dict) else ''
+                        deps.append({'name': pkg, 'version': ver})
+            elif file_name == 'Cargo.lock':
+                current_pkg = ''
+                for line in content.splitlines():
+                    stripped = line.strip()
+                    if stripped.startswith('name = '):
+                        current_pkg = stripped.split('"')[1] if '"' in stripped else ''
+                    elif stripped.startswith('version = ') and current_pkg:
+                        ver = stripped.split('"')[1] if '"' in stripped else ''
+                        deps.append({'name': current_pkg, 'version': ver})
+                        current_pkg = ''
+            elif file_name == 'go.sum':
+                seen_go: Set[str] = set()
+                for line in content.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) >= 2 and parts[0] not in seen_go:
+                        seen_go.add(parts[0])
+                        deps.append({'name': parts[0], 'version': parts[1].split('/')[0].lstrip('v')})
+            elif file_name == 'Gemfile.lock':
+                in_specs = False
+                for line in content.splitlines():
+                    stripped = line.strip()
+                    if stripped == 'specs:':
+                        in_specs = True
+                        continue
+                    if in_specs and stripped and not stripped.startswith('('):
+                        match = re.match(r'^(\S+)\s*\(([^)]+)\)', stripped)
+                        if match:
+                            deps.append({'name': match.group(1), 'version': match.group(2)})
+                        elif pkg := stripped.split('(')[0].strip():
+                            deps.append({'name': pkg, 'version': ''})
+                    elif in_specs and not line.startswith(' '):
+                        in_specs = False
+            elif file_name == 'composer.lock':
+                data = json.loads(content)
+                for section in ('packages', 'packages-dev'):
+                    for pkg_info in data.get(section, []):
+                        if name := pkg_info.get('name'):
+                            deps.append({'name': name, 'version': pkg_info.get('version', '').lstrip('v')})
+            elif file_name == 'pyproject.toml':
+                import tomllib
+                toml_data = tomllib.loads(content)
+                project = toml_data.get('project', {})
+                for dep in project.get('dependencies', []):
+                    parts = re.split(r'([><=!~]+)', dep, maxsplit=1)
+                    pkg = parts[0].strip().split('[')[0]
+                    ver = parts[2].strip().lstrip('=') if len(parts) > 2 else ''
+                    if pkg:
+                        deps.append({'name': pkg, 'version': ver})
+                for dep_list in project.get('optional-dependencies', {}).values():
+                    for d in dep_list:
+                        pkg = re.split(r'[><=!~]', d, maxsplit=1)[0].strip().split('[')[0]
+                        if pkg:
+                            deps.append({'name': pkg, 'version': ''})
+                poetry = toml_data.get('tool', {}).get('poetry', {})
+                for section in ('dependencies', 'dev-dependencies'):
+                    for pkg_name, ver_spec in poetry.get(section, {}).items():
+                        if pkg_name.lower() == 'python':
+                            continue
+                        ver = ''
+                        if isinstance(ver_spec, str):
+                            ver = ver_spec.lstrip('^~>=<! ')
+                        elif isinstance(ver_spec, dict):
+                            ver = str(ver_spec.get('version', '')).lstrip('^~>=<! ')
+                        deps.append({'name': pkg_name, 'version': ver})
+            if deps:
+                local_deps[file_name] = deps
+        except Exception as e:
+            logging.warning(f"Nao foi possivel analisar dependencias de {file_path}: {e}")
+        return local_deps, findings
 
     def _process_file_content(self, content: str, file_info: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
         file_path = file_info.get('path', 'N/A')
         file_name = file_info.get('name', '')
+        name_lower = file_name.lower()
 
         try:
             rust_findings, rust_iocs = self.rust_analyzer.process_file_content(content, file_path, file_name)
@@ -101,196 +555,32 @@ class RepositoryAnalyzer:
             logging.error(f"Erro no Rust engine ao processar {file_path}: {e}")
             return [], [], {}
 
+        context_name, multiplier = file_context(file_path)
+        lines = content.splitlines()
         local_findings: List[Dict[str, Any]] = []
+        busy_lines: Set[int] = set()
+        has_private_key = False
 
         for f in rust_findings:
-            f_type = f["type"]
-            f["confidence"] = validate_finding(f)
-            f["severity"] = self.severity_map.get(f_type, "LOW")
-
-            if f["severity"] in ("CRITICAL", "HIGH") and f["confidence"] < self.CONFIDENCE_AUTO_ACCEPT:
-                f["confidence"] = max(f["confidence"], 0.70)
-
-            confidence = f["confidence"]
-
-            if confidence < self.CONFIDENCE_AUTO_DISCARD:
-                logging.debug(f"Auto-descartado (conf={confidence:.2f}): {f_type} em {file_path}")
+            f["severity"] = self.severity_map.get(f["type"], "LOW")
+            self._prepare_rust_finding(f, lines)
+            busy_lines.add(f.get("line", 0))
+            has_private_key = has_private_key or f["type"] == "Private Key"
+            if f["type"] in SIGNAL_TYPES:
+                self.signals.append(f)
                 continue
+            self._triage(f, local_findings)
 
-            if confidence >= self.CONFIDENCE_AUTO_ACCEPT:
-                if "match_content" in f:
-                    f.pop("match_content")
-                local_findings.append(f)
-                continue
+        extra = self._scan_config_secrets(content, file_path, name_lower, context_name, multiplier, busy_lines)
+        extra += self._scan_credential_file(content, file_path, name_lower, context_name, multiplier, has_private_key, busy_lines)
+        for finding in extra:
+            self._triage(finding, local_findings)
 
-            if "match_content" in f:
-                self.candidates_for_ai_validation.append(f)
-            else:
-                local_findings.append(f)
+        local_deps, dep_findings = self._parse_dependencies(content, file_name, file_path)
+        for finding in dep_findings:
+            self._triage(finding, local_findings)
 
-        local_iocs = rust_iocs
-        local_deps: Dict[str, List[str]] = {}
-
-        if file_name in self.dependency_files:
-            deps: List[Dict[str, Any]] = []
-            try:
-                if file_name == 'package.json':
-                    data = json.loads(content)
-                    for pkg, ver in data.get('dependencies', {}).items():
-                        deps.append({'name': pkg, 'version': ver.lstrip('^~>=<! ') if isinstance(ver, str) else ''})
-                    for pkg, ver in data.get('devDependencies', {}).items():
-                        deps.append({'name': pkg, 'version': ver.lstrip('^~>=<! ') if isinstance(ver, str) else ''})
-                    dangerous_hooks = {
-                        'install', 'preinstall', 'postinstall',
-                        'prepare', 'prepublish', 'prepublishOnly',
-                        'prepack', 'postpack',
-                        'preuninstall', 'postuninstall',
-                    }
-                    pipe_patterns = re.compile(
-                        r'(curl|wget|fetch)\s.*\|\s*(sh|bash|zsh|node|python)',
-                        re.IGNORECASE,
-                    )
-                    scripts_block = data.get('scripts', {})
-                    for hook_name, hook_cmd in scripts_block.items():
-                        if hook_name in dangerous_hooks:
-                            severity = self.severity_map.get("NPM Dangerous Hook", "CRITICAL")
-                            local_findings.append({
-                                "severity": severity,
-                                "description": f"Hook de NPM perigoso ('{hook_name}')",
-                                "file": file_path,
-                                "type": "NPM Dangerous Hook",
-                            })
-                        if isinstance(hook_cmd, str) and pipe_patterns.search(hook_cmd):
-                            local_findings.append({
-                                "severity": "CRITICAL",
-                                "description": f"Script NPM com pipe remoto para shell ('{hook_name}')",
-                                "file": file_path,
-                                "type": "Remote Code Loading",
-                            })
-                elif file_name == 'package-lock.json':
-                    data = json.loads(content)
-                    lock_deps = data.get('packages', {})
-                    if not lock_deps:
-                        lock_deps = data.get('dependencies', {})
-                    for dep_name, dep_info in lock_deps.items():
-                        clean_name = dep_name.replace('node_modules/', '').strip()
-                        if clean_name and isinstance(dep_info, dict):
-                            deps.append({'name': clean_name, 'version': dep_info.get('version', '')})
-                elif file_name == 'yarn.lock':
-                    current_pkg = ''
-                    for line in content.splitlines():
-                        if line and not line.startswith(' ') and not line.startswith('#'):
-                            current_pkg = line.split('@')[0].strip('"').strip()
-                        elif line.strip().startswith('version ') and current_pkg:
-                            ver = line.split('"')[1] if '"' in line else ''
-                            deps.append({'name': current_pkg, 'version': ver})
-                            current_pkg = ''
-                elif file_name == 'requirements.txt':
-                    for line in content.splitlines():
-                        line = line.strip()
-                        if not line or line.startswith('#') or line.startswith('-'):
-                            continue
-                        line = line.split(';')[0].strip()
-                        line = re.sub(r'\[.*?\]', '', line)
-                        parts = re.split(r'([><=!~]+)', line, maxsplit=1)
-                        pkg = parts[0].strip()
-                        ver = parts[2].strip().lstrip('=') if len(parts) > 2 else ''
-                        if pkg:
-                            deps.append({'name': pkg, 'version': ver})
-                elif file_name == 'Pipfile.lock':
-                    data = json.loads(content)
-                    for section in ('default', 'develop'):
-                        for pkg, info in data.get(section, {}).items():
-                            ver = info.get('version', '').lstrip('=') if isinstance(info, dict) else ''
-                            deps.append({'name': pkg, 'version': ver})
-                elif file_name == 'Cargo.lock':
-                    current_pkg = ''
-                    for line in content.splitlines():
-                        stripped = line.strip()
-                        if stripped.startswith('name = '):
-                            current_pkg = stripped.split('"')[1] if '"' in stripped else ''
-                        elif stripped.startswith('version = ') and current_pkg:
-                            ver = stripped.split('"')[1] if '"' in stripped else ''
-                            deps.append({'name': current_pkg, 'version': ver})
-                            current_pkg = ''
-                elif file_name == 'go.sum':
-                    seen_go: set = set()
-                    for line in content.splitlines():
-                        parts = line.strip().split()
-                        if len(parts) >= 2:
-                            mod = parts[0]
-                            ver = parts[1].split('/')[0].lstrip('v')
-                            if mod not in seen_go:
-                                seen_go.add(mod)
-                                deps.append({'name': mod, 'version': ver})
-                elif file_name == 'Gemfile.lock':
-                    in_specs = False
-                    for line in content.splitlines():
-                        stripped = line.strip()
-                        if stripped == 'specs:':
-                            in_specs = True
-                            continue
-                        if in_specs and stripped and not stripped.startswith('('):
-                            match = re.match(r'^(\S+)\s*\(([^)]+)\)', stripped)
-                            if match:
-                                deps.append({'name': match.group(1), 'version': match.group(2)})
-                            else:
-                                pkg = stripped.split('(')[0].strip()
-                                if pkg:
-                                    deps.append({'name': pkg, 'version': ''})
-                        elif in_specs and not line.startswith(' '):
-                            in_specs = False
-                elif file_name == 'composer.lock':
-                    data = json.loads(content)
-                    for pkg_info in data.get('packages', []):
-                        if name := pkg_info.get('name'):
-                            deps.append({'name': name, 'version': pkg_info.get('version', '').lstrip('v')})
-                    for pkg_info in data.get('packages-dev', []):
-                        if name := pkg_info.get('name'):
-                            deps.append({'name': name, 'version': pkg_info.get('version', '').lstrip('v')})
-                elif file_name == 'pyproject.toml':
-                    try:
-                        import tomllib
-                    except ModuleNotFoundError:
-                        import tomli as tomllib
-                    try:
-                        toml_data = tomllib.loads(content)
-                        for dep in toml_data.get('project', {}).get('dependencies', []):
-                            parts = re.split(r'([><=!~]+)', dep, maxsplit=1)
-                            pkg = parts[0].strip().split('[')[0]
-                            ver = parts[2].strip().lstrip('=') if len(parts) > 2 else ''
-                            if pkg:
-                                deps.append({'name': pkg, 'version': ver})
-                        for dep_list in toml_data.get('project', {}).get('optional-dependencies', {}).values():
-                            for d in dep_list:
-                                parts = re.split(r'[><=!~]', d, maxsplit=1)
-                                pkg = parts[0].strip().split('[')[0]
-                                if pkg:
-                                    deps.append({'name': pkg, 'version': ''})
-                        poetry_deps = toml_data.get('tool', {}).get('poetry', {}).get('dependencies', {})
-                        for pkg_name, ver_spec in poetry_deps.items():
-                            if pkg_name.lower() != 'python':
-                                ver = ''
-                                if isinstance(ver_spec, str):
-                                    ver = ver_spec.lstrip('^~>=<! ')
-                                elif isinstance(ver_spec, dict):
-                                    ver = ver_spec.get('version', '').lstrip('^~>=<! ')
-                                deps.append({'name': pkg_name, 'version': ver})
-                        poetry_dev = toml_data.get('tool', {}).get('poetry', {}).get('dev-dependencies', {})
-                        for pkg_name, ver_spec in poetry_dev.items():
-                            ver = ''
-                            if isinstance(ver_spec, str):
-                                ver = ver_spec.lstrip('^~>=<! ')
-                            deps.append({'name': pkg_name, 'version': ver})
-                    except Exception as toml_err:
-                        logging.warning(f"Falha ao parsear pyproject.toml: {toml_err}")
-
-                if deps:
-                    local_deps[file_name] = deps
-            except Exception as e:
-                logging.warning(f"Nao foi possivel analisar dependencias de {file_path}: {e}")
-
-        return local_findings, local_iocs, local_deps
+        return local_findings, rust_iocs, local_deps
 
     def _analyze_dependencies(self) -> None:
         if not self.results.get("dependencies"):
@@ -298,7 +588,7 @@ class RepositoryAnalyzer:
 
         ecosystem_map = {
             'package.json': 'npm', 'package-lock.json': 'npm', 'yarn.lock': 'npm',
-            'requirements.txt': 'PyPI', 'Pipfile.lock': 'PyPI',
+            'requirements.txt': 'PyPI', 'Pipfile.lock': 'PyPI', 'pyproject.toml': 'PyPI',
             'Cargo.lock': 'crates.io', 'Cargo.toml': 'crates.io',
             'go.sum': 'Go', 'go.mod': 'Go',
             'Gemfile.lock': 'RubyGems', 'Gemfile': 'RubyGems',
@@ -329,9 +619,9 @@ class RepositoryAnalyzer:
                         mal_ids = [v.get('id', 'N/A') for v in vulns if v.get('id', '').startswith('MAL-')]
                         vuln_ids = [v.get('id', 'N/A') for v in vulns if not v.get('id', '').startswith('MAL-')]
                         if mal_ids:
-                            self._add_finding(f"Dependencia maliciosa: '{dep_info['pkg']}' (IDs: {', '.join(mal_ids)})", dep_info['file'], "Malicious Dependency")
+                            self._add_finding(f"Dependencia maliciosa: '{dep_info['pkg']}' (IDs: {', '.join(mal_ids)})", dep_info['file'], "Malicious Dependency", confidence=1.0)
                         if vuln_ids:
-                            self._add_finding(f"Dependencia vulneravel: '{dep_info['pkg']}' (IDs: {', '.join(vuln_ids)})", dep_info['file'], "Vulnerable Dependency")
+                            self._add_finding(f"Dependencia vulneravel: '{dep_info['pkg']}' (IDs: {', '.join(vuln_ids)})", dep_info['file'], "Vulnerable Dependency", confidence=1.0)
                 except Exception as exc:
                     logging.error(f"Erro ao analisar dependencia {dep_info['pkg']}: {exc}")
 
@@ -340,40 +630,24 @@ class RepositoryAnalyzer:
         if not all_extracted:
             return
 
-        unique_urls = list({item['ioc'] for item in all_extracted if "reputation" not in item})
-        total_unique = len(unique_urls)
-
-        if total_unique == 0:
+        unique_urls = sorted({item['ioc'] for item in all_extracted if "reputation" not in item})
+        if not unique_urls:
             return
 
-        urls_to_check = unique_urls
-        limit_reached = False
-
-        if total_unique > self.MAX_IOC_CHECKS:
-            limit_reached = True
-            urls_to_check = unique_urls[:self.MAX_IOC_CHECKS]
-            self._add_finding(
-                f"Limite de IOCs atingido ({total_unique}). Analisando amostra de {self.MAX_IOC_CHECKS} para performance.",
-                "Sistema",
-                "Performance Limit",
-                severity="MEDIUM"
-            )
-            self._update_status(f"Muitos IOCs ({total_unique}). Verificando amostra de {self.MAX_IOC_CHECKS}...")
-        else:
-            self._update_status(f"Verificando reputacao de {total_unique} IOCs unicos...")
+        urls_to_check = unique_urls[:self.MAX_IOC_CHECKS]
+        limit_reached = len(unique_urls) > self.MAX_IOC_CHECKS
+        if limit_reached:
+            self._add_note(f"{len(unique_urls)} URLs extraídas; reputação consultada para as primeiras {self.MAX_IOC_CHECKS}.")
+        self._update_status(f"Verificando reputacao de {len(urls_to_check)} IOCs unicos...")
 
         url_reputation_map: Dict[str, Any] = {}
 
         def _check_single_ioc(url: str) -> Tuple[str, Dict[str, Any]]:
-            vt_result = self.api_client.check_url(url)
-            urlhaus_result = self.api_client.check_url_urlhaus(url)
-            return url, {"virustotal": vt_result, "urlhaus": urlhaus_result}
+            return url, {"virustotal": self.api_client.check_url(url), "urlhaus": self.api_client.check_url_urlhaus(url)}
 
         with ThreadPoolExecutor(max_workers=10) as executor:
             future_to_url = {executor.submit(_check_single_ioc, url): url for url in urls_to_check}
-
-            completed = 0
-            for future in as_completed(future_to_url):
+            for completed, future in enumerate(as_completed(future_to_url), 1):
                 url = future_to_url[future]
                 try:
                     _, reputation_data = future.result(timeout=30)
@@ -381,8 +655,6 @@ class RepositoryAnalyzer:
                 except Exception as exc:
                     logging.error(f"Erro ao verificar IOC {url}: {exc}")
                     url_reputation_map[url] = {"virustotal": {"error": "Falha na verificacao"}, "urlhaus": {"error": "Falha na verificacao"}}
-
-                completed += 1
                 if completed % 5 == 0:
                     self._update_status(f"Verificando IOCs: {completed}/{len(urls_to_check)}...")
 
@@ -390,42 +662,44 @@ class RepositoryAnalyzer:
             ioc_url = item.get('ioc')
             if ioc_url in url_reputation_map:
                 item['reputation'] = url_reputation_map[ioc_url]
-            elif limit_reached and ioc_url not in url_reputation_map:
+            elif limit_reached:
                 item['reputation'] = {"virustotal": {"error": "Ignorado (Limite de Performance)"}}
 
-    def _validate_findings_with_ai(self) -> None:
-        if not self.candidates_for_ai_validation:
-            return
-
-        total_candidates = len(self.candidates_for_ai_validation)
-        items_to_analyze = self.candidates_for_ai_validation
-        limit_reached = False
-
-        if total_candidates > self.MAX_AI_CHECKS:
-            limit_reached = True
-            items_to_analyze = self.candidates_for_ai_validation[:self.MAX_AI_CHECKS]
-
+    def _to_review(self, finding: Dict[str, Any], reason: str) -> None:
+        item = {k: finding.get(k) for k in ("type", "file", "line", "description", "confidence", "evidence", "fingerprint", "file_context", "severity")}
+        item["line"] = item.get("line") or 0
+        item["reason"] = reason
+        self.results["review"].append(item)
+        if self.include_low_confidence:
             self._add_finding(
-                f"Limite de IA atingido. {total_candidates - self.MAX_AI_CHECKS} itens requerem revisao manual.",
-                "Sistema",
-                "Performance Limit",
-                severity="MEDIUM"
+                f"[Revisão] {finding.get('description', '')}", finding.get("file", ""), finding.get("type", ""),
+                severity="LOW", line=finding.get("line"), confidence=finding.get("confidence"),
+                evidence=finding.get("evidence"), fingerprint=finding.get("fingerprint"),
+                file_context=finding.get("file_context"),
             )
 
-            for item in self.candidates_for_ai_validation[self.MAX_AI_CHECKS:]:
-                original_type = item["type"]
-                original_desc = item["description"]
-
-                fallback_severity = "MEDIUM"
-                if "Key" in original_type or "Token" in original_type or "Secret" in original_type:
-                    fallback_severity = "HIGH"
-
-                self._add_finding(
-                    f"[CHECAGEM MANUAL] {original_desc}",
-                    item["file"],
-                    f"UNVERIFIED ({original_type})",
-                    severity=fallback_severity
+    def _escalate_install_hooks(self) -> None:
+        flagged_files = {f.get("file") for f in self.results["findings"]} | {
+            s.get("file") for s in self.signals if s.get("type") == "Suspicious JS Keyword"
+        }
+        remaining: List[Dict[str, Any]] = []
+        for candidate in self.candidates_for_ai_validation:
+            target = candidate.get("hook_target")
+            if target and target in flagged_files:
+                candidate["confidence"] = HOOK_ESCALATED_CONFIDENCE
+                candidate["correlated"] = True
+                candidate["description"] = (
+                    candidate.get("description", "") + " [CORRELADO: o script do hook tem achados próprios]"
                 )
+                self.results["findings"].append(self._finalize(candidate))
+            else:
+                remaining.append(candidate)
+        self.candidates_for_ai_validation = remaining
+
+    def _validate_findings_with_ai(self) -> None:
+        candidates = self.candidates_for_ai_validation
+        if not candidates:
+            return
 
         available_models = self.api_client.get_local_models()
         try:
@@ -434,209 +708,184 @@ class RepositoryAnalyzer:
             model_name = None
 
         if not model_name:
-            for finding in items_to_analyze:
-                self._add_finding(finding["description"], finding["file"], finding["type"], severity="LOW")
+            for finding in candidates:
+                self._to_review(finding, "Confiança intermediária (IA local indisponível)")
+            self._add_note(f"{len(candidates)} itens de confiança intermediária aguardam revisão manual (sem IA local configurada).")
             return
 
-        msg_status = f"IA: Julgando {len(items_to_analyze)} casos"
-        if limit_reached:
-            msg_status += f" (Amostra de {total_candidates})"
-        msg_status += f" com {model_name}..."
+        items_to_analyze = candidates[:self.MAX_AI_CHECKS]
+        for finding in candidates[self.MAX_AI_CHECKS:]:
+            self._to_review(finding, "Excedeu o limite de validação por IA")
+        if len(candidates) > self.MAX_AI_CHECKS:
+            self._add_note(f"{len(candidates) - self.MAX_AI_CHECKS} itens excederam o limite de validação por IA e foram para revisão manual.")
 
-        self._update_status(msg_status)
+        self._update_status(f"IA: julgando {len(items_to_analyze)} casos com {model_name}...")
 
-        def _mask_secret(value: str) -> str:
-            return f"[REDACTED:{len(value)}]"
-
-        def validate_single(finding: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
-            snippet = finding.get("match_content", "")
-            masked_snippet = _mask_secret(snippet)
-            f_type = finding["type"]
-            f_file = finding["file"]
-            f_conf = finding.get("confidence", 0.5)
-            f_ctx = finding.get("file_context", "Unknown")
-
+        def validate_single(finding: Dict[str, Any]) -> Tuple[Dict[str, Any], str, float]:
             prompt = (
-                f"Analyze this code snippet from '{f_file}' (context: {f_ctx}, engine confidence: {f_conf:.2f}).\n"
-                f"Detection type: '{f_type}'.\n"
-                f"Snippet: `{masked_snippet}`\n\n"
-                "Respond EXCLUSIVELY in JSON with key 'score' (float 0.0-1.0).\n"
-                "0.0 = definitely false positive (test, placeholder, example, documentation).\n"
-                "1.0 = definitely real secret/vulnerability.\n"
-                "Example: {\"score\": 0.85}"
+                "You are a precise secret-scanning triage assistant. Decide if the detection below is a real, "
+                "usable credential or a malicious behavior, or a false positive (test data, placeholder, example, "
+                "documentation, public identifier, hash, or normal code).\n"
+                f"File: {finding.get('file')} (context: {finding.get('file_context', 'Unknown')})\n"
+                f"Detection type: {finding.get('type')}\n"
+                f"Engine confidence: {finding.get('confidence', 0.5):.2f}\n"
+                f"Source line (secret masked): {finding.get('context_line', '')}\n\n"
+                "Respond EXCLUSIVELY in JSON with key 'score' (float 0.0-1.0), where 0.0 means certainly a false "
+                "positive and 1.0 means certainly real. Example: {\"score\": 0.15}"
             )
-
             try:
                 raw_response = self.api_client.get_ai_judge_response(model_name, prompt)
                 start_idx = raw_response.find('{')
                 end_idx = raw_response.rfind('}') + 1
-
                 if start_idx == -1 or end_idx == 0:
                     raise ValueError("Output nao contem JSON valido.")
-
                 parsed_json = json.loads(raw_response[start_idx:end_idx])
-
-                if "score" in parsed_json:
-                    ai_score = float(parsed_json["score"])
-                    ai_score = max(0.0, min(1.0, ai_score))
-                    if ai_score >= 0.6:
-                        return finding, "REAL", ai_score
-                    elif ai_score <= 0.3:
-                        return finding, "FALSO", ai_score
-                    return finding, "INCONCLUSIVO", ai_score
-
-                status = parsed_json.get("status", "").upper()
-                if status == "REAL":
-                    return finding, "REAL", 0.8
-                elif status == "FALSO":
-                    return finding, "FALSO", 0.2
-                return finding, "INCONCLUSIVO", 0.5
-
+                ai_score = max(0.0, min(1.0, float(parsed_json.get("score", 0.5))))
+                if ai_score >= 0.7:
+                    return finding, "REAL", ai_score
+                if ai_score <= 0.3:
+                    return finding, "FALSO", ai_score
+                return finding, "INCONCLUSIVO", ai_score
             except Exception as e:
-                logging.warning(f"Falha de guardrail na IA para o arquivo {f_file}: {e}")
+                logging.warning(f"Falha de guardrail na IA para o arquivo {finding.get('file')}: {e}")
                 return finding, "FALHA", 0.5
 
         with ThreadPoolExecutor(max_workers=3) as executor:
             futures = [executor.submit(validate_single, f) for f in items_to_analyze]
-
-            completed = 0
-            for future in as_completed(futures):
+            for completed, future in enumerate(as_completed(futures), 1):
                 try:
                     original_finding, verdict, ai_score = future.result(timeout=90)
-                    completed += 1
-                    if completed % 5 == 0:
-                         self._update_status(f"IA: Processando {completed}/{len(items_to_analyze)}...")
-
-                    if verdict == "REAL":
-                        original_finding["confidence"] = ai_score
-                        severity = "HIGH" if "Key" in original_finding["type"] or "Token" in original_finding["type"] else "MEDIUM"
-                        self._add_finding(
-                            f"[IA Confirmou] {original_finding['description']}",
-                            original_finding["file"],
-                            original_finding["type"],
-                            severity=severity
-                        )
-                    elif verdict == "FALSO":
-                        logging.info(f"IA descartou (score={ai_score:.2f}) em {original_finding['file']}: {original_finding['type']}")
-                    else:
-                        original_finding["confidence"] = ai_score
-                        self._add_finding(
-                            f"[IA Inconclusiva] {original_finding['description']}",
-                            original_finding["file"],
-                            f"UNVERIFIED ({original_finding['type']})",
-                            severity="MEDIUM"
-                        )
-
                 except Exception as e:
                     logging.error(f"Erro na validacao IA: {e}")
+                    continue
+                if completed % 5 == 0:
+                    self._update_status(f"IA: processando {completed}/{len(items_to_analyze)}...")
+                if verdict == "REAL":
+                    original_finding["confidence"] = ai_score
+                    original_finding["description"] = f"[IA confirmou] {original_finding.get('description', '')}"
+                    self.results["findings"].append(self._finalize(original_finding))
+                elif verdict == "FALSO":
+                    logging.info(f"IA descartou (score={ai_score:.2f}) em {original_finding.get('file')}: {original_finding.get('type')}")
+                else:
+                    original_finding["confidence"] = ai_score
+                    self._to_review(original_finding, "IA inconclusiva")
 
     def _correlate_findings(self) -> None:
         findings = self.results.get("findings", [])
-        iocs = self.results.get("extracted_iocs", [])
-        if not findings:
-            return
-
-        files_with_eval: set = set()
-        files_with_entropy: set = set()
-        files_with_external_url: set = set()
-
-        eval_types = {"Suspicious JS Keyword", "Remote Code Loading", "Encoded Payload Execution"}
-        entropy_types = {"High Entropy String"}
+        hidden_files = {f.get("file") for f in findings if f.get("type") in HIDDEN_IOC_TYPES}
+        execution_files = {f.get("file") for f in findings if f.get("type") in STRONG_EXECUTION_TYPES}
 
         for f in findings:
-            ftype = f.get("type", "")
-            fpath = f.get("file", "")
-            if ftype in eval_types:
-                files_with_eval.add(fpath)
-            if ftype in entropy_types:
-                files_with_entropy.add(fpath)
-
-        for ioc in iocs:
-            files_with_external_url.add(ioc.get("source_file", ""))
-
-        correlated_files = files_with_eval & files_with_external_url
-
-        for f in findings:
-            if f.get("correlated"):
+            if f.get("correlated") or f.get("type") not in STRONG_EXECUTION_TYPES:
                 continue
-
-            fpath = f.get("file", "")
-            ftype = f.get("type", "")
-
-            if fpath in correlated_files and ftype in eval_types:
-                f["severity"] = "HIGH"
+            if f.get("file") in hidden_files:
+                f["severity"] = "CRITICAL"
                 f["correlated"] = True
-                f["description"] = f.get("description", "") + " [CORRELADO: eval + URL externa no mesmo arquivo]"
-            elif fpath in correlated_files and ftype in entropy_types:
-                f["severity"] = "HIGH"
-                f["correlated"] = True
-                f["description"] = f.get("description", "") + " [CORRELADO: payload ofuscado + URL externa]"
-            elif fpath in files_with_eval and fpath in files_with_entropy:
-                if ftype in entropy_types:
-                    f["severity"] = "MEDIUM"
-                    f["correlated"] = True
-                    f["description"] = f.get("description", "") + " [CORRELADO: entropia alta + eval no mesmo arquivo]"
+                f["description"] = f.get("description", "") + " [CORRELADO: execução + IOC ofuscado no mesmo arquivo]"
+
+        for signal in self.signals:
+            path = signal.get("file")
+            if path not in execution_files and path not in hidden_files:
+                continue
+            promoted = dict(signal)
+            promoted["severity"] = "HIGH" if signal.get("type") == "Suspicious JS Keyword" else "MEDIUM"
+            promoted["correlated"] = True
+            promoted["description"] = signal.get("description", "") + " [CORRELADO: execução/IOC ofuscado no mesmo arquivo]"
+            findings.append(self._finalize(promoted))
 
     def _calculate_risk_score(self, findings: List[Dict[str, Any]]) -> int:
-        if not findings:
+        scored = [f for f in findings if f.get("severity") in ("CRITICAL", "HIGH", "MEDIUM", "LOW")]
+        if not scored:
             return 0
 
         weight_map = {"CRITICAL": 30, "HIGH": 15, "MEDIUM": 5, "LOW": 1}
         total_weighted = 0.0
         total_weight = 0.0
-        unique_types: set = set()
+        unique_types: Set[str] = set()
         production_count = 0
 
-        for f in findings:
-            severity = f.get("severity", "LOW")
-            confidence = f.get("confidence", 0.5)
-            weight = weight_map.get(severity, 1)
-            total_weighted += weight * confidence
+        for f in scored:
+            weight = weight_map.get(f.get("severity", "LOW"), 1)
+            confidence = f.get("confidence")
+            total_weighted += weight * (confidence if isinstance(confidence, (int, float)) else 0.8)
             total_weight += weight
             unique_types.add(f.get("type", ""))
             if f.get("file_context", "Production") == "Production":
                 production_count += 1
 
-        if total_weight == 0:
-            return 0
-
         base_score = (total_weighted / total_weight) * 100
-        volume_bonus = min(len(findings) * 0.5, 15)
+        volume_bonus = min(len(scored) * 0.5, 15)
         diversity_bonus = min(len(unique_types) * 3, 15)
-        production_ratio = production_count / len(findings) if findings else 0
-        production_bonus = 10 if production_ratio > 0.5 else 0
-
+        production_bonus = 10 if production_count / len(scored) > 0.5 else 0
         return min(int(base_score + volume_bonus + diversity_bonus + production_bonus), 100)
 
     def _deduplicate_findings(self, findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        if not findings:
-            return findings
-
         groups: Dict[str, List[Dict[str, Any]]] = {}
         for f in findings:
-            match_key = f.get("match_content", f.get("description", ""))
-            key = f"{f.get('type', '')}::{hash(match_key)}"
-            groups.setdefault(key, []).append(f)
+            value_key = f.get("value_id") or f.get("fingerprint") or f"{f.get('file')}|{f.get('description')}"
+            groups.setdefault(f"{f.get('type', '')}::{value_key}", []).append(f)
 
         deduplicated: List[Dict[str, Any]] = []
         for group in groups.values():
-            best = max(group, key=lambda x: x.get("confidence", 0.5))
+            best = max(group, key=lambda x: x.get("confidence") or 0.0)
             if len(group) > 1:
-                best["locations"] = [g.get("file", "") for g in group]
+                best["locations"] = [f"{g.get('file', '')}:{g.get('line', '')}".rstrip(":") for g in group]
                 best["occurrence_count"] = len(group)
             deduplicated.append(best)
-
         return deduplicated
 
+    def _list_local_files(self) -> List[Dict[str, Any]]:
+        files: List[Dict[str, Any]] = []
+        for absolute in list_files(self.local_root):
+            relative = os.path.relpath(absolute, self.local_root).replace(os.sep, "/")
+            try:
+                stat = os.stat(absolute)
+            except OSError:
+                continue
+            files.append({
+                "name": os.path.basename(relative), "path": relative, "type": "file", "platform": "local",
+                "sha": f"{stat.st_size}-{int(stat.st_mtime)}", "absolute_path": absolute,
+            })
+        ignore_path = os.path.join(self.local_root, IGNORE_FILE_NAME)
+        if os.path.isfile(ignore_path):
+            with open(ignore_path, "r", encoding="utf-8", errors="replace") as handle:
+                self._load_ignore_file(handle.read())
+        return files
+
+    def _read_file(self, file_info: Dict[str, Any]) -> Optional[str]:
+        if file_info.get("platform") != "local":
+            return self.api_client.get_repository_file_content(file_info)
+        try:
+            if os.path.getsize(file_info["absolute_path"]) > LOCAL_MAX_FILE_SIZE:
+                return None
+            with open(file_info["absolute_path"], "rb") as handle:
+                raw = handle.read()
+        except OSError:
+            return None
+        if b"\x00" in raw[:8192]:
+            return None
+        return raw.decode("utf-8", errors="replace")
+
+    def _list_files(self) -> Any:
+        if self.local_root:
+            return self._list_local_files()
+        files = self.api_client.list_repository_files(self.repo_url)
+        if isinstance(files, list):
+            ignore_entry = next((f for f in files if f.get("path") == IGNORE_FILE_NAME), None)
+            if ignore_entry:
+                if content := self.api_client.get_repository_file_content(ignore_entry):
+                    self._load_ignore_file(content)
+        return files
+
     def run_analysis(self) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-        self._update_status(f"Iniciando: {os.path.basename(self.repo_url)}")
-        all_repo_files = self.api_client.list_repository_files(self.repo_url)
+        self._update_status(f"Iniciando: {os.path.basename(self.repo_url.rstrip('/'))}")
+        all_repo_files = self._list_files()
         if isinstance(all_repo_files, dict) and 'error' in all_repo_files:
-            self._add_finding(f"Erro de API: {all_repo_files.get('error')}", self.repo_url, "CRITICAL")
-            self.results["risk_score"] = 100
+            self.results["error"] = all_repo_files.get('error')
+            self._add_finding(f"Erro ao listar o repositório: {all_repo_files.get('error')}", self.repo_url, "Scan Error", severity="INFO")
             return self.results, {}
         if not all_repo_files:
-            self._add_finding("Repositorio vazio ou inacessivel", self.repo_url, "LOW")
+            self._add_note("Repositório vazio ou inacessível.")
             return self.results, {}
 
         current_repo_state: Dict[str, Dict[str, Any]] = {}
@@ -646,78 +895,90 @@ class RepositoryAnalyzer:
             path = file_info['path']
             content_hash = file_info.get('sha')
             cached_file = self.cached_data.get(path)
-            current_repo_state[path] = {'hash': content_hash, 'data': {'findings': [], 'extracted_iocs': [], 'dependencies': {}}}
-            if cached_file and cached_file.get('hash') == content_hash:
-                cached_data = cached_file.get('data', {})
-                self.results['findings'].extend(cached_data.get('findings', []))
-                self.results['extracted_iocs'].extend(cached_data.get('extracted_iocs', []))
-                for dep_file, pkgs in cached_data.get('dependencies', {}).items():
+            empty_state = {'engine': ENGINE_VERSION, 'findings': [], 'extracted_iocs': [], 'dependencies': {}, 'signals': [], 'review': []}
+            current_repo_state[path] = {'hash': content_hash, 'data': empty_state}
+            cached_payload = (cached_file or {}).get('data', {})
+            if content_hash and cached_file and cached_file.get('hash') == content_hash and cached_payload.get('engine') == ENGINE_VERSION:
+                self.results['findings'].extend(dict(f) for f in cached_payload.get('findings', []))
+                self.results['extracted_iocs'].extend(dict(i) for i in cached_payload.get('extracted_iocs', []))
+                self.signals.extend(dict(s) for s in cached_payload.get('signals', []))
+                self.candidates_for_ai_validation.extend(dict(r) for r in cached_payload.get('review', []))
+                for dep_file, pkgs in cached_payload.get('dependencies', {}).items():
                     self.results['dependencies'].setdefault(dep_file, []).extend(pkgs)
-                current_repo_state[path]['data'] = cached_data
+                current_repo_state[path]['data'] = cached_payload
             else:
                 files_to_analyze.append(file_info)
 
         self._update_status(f"{len(all_repo_files) - len(files_to_analyze)} em cache. Analisando {len(files_to_analyze)} novos/modificados.")
 
-        if files_to_analyze:
-            files_to_inspect: List[Dict[str, Any]] = []
-            for file_info in files_to_analyze:
-                fname = file_info.get('name', '').lower()
-                fpath = file_info.get('path', '')
+        skipped = 0
+        files_to_inspect: List[Dict[str, Any]] = []
+        for file_info in files_to_analyze:
+            fname = file_info.get('name', '')
+            fname_lower = fname.lower()
+            fpath = file_info.get('path', '')
+            if self._is_path_ignored(fpath, fname_lower):
+                skipped += 1
+                continue
+            if (
+                any(fname_lower.endswith(ext.lower()) for ext in self.interesting_extensions)
+                or fname in self.dependency_files
+                or fname_lower in self.sensitive_filenames
+                or fname_lower.startswith(".env")
+            ):
+                files_to_inspect.append(file_info)
 
-                if any(ignored in fpath for ignored in self.ignore_dirs):
-                    continue
-                if fname in self.ignore_files and fname not in self.dependency_files:
-                    continue
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            future_to_file = {executor.submit(self._read_file, item): item for item in files_to_inspect}
+            for future in as_completed(future_to_file):
+                item = future_to_file[future]
+                try:
+                    content = future.result(timeout=30)
+                    if not content:
+                        continue
+                    signals_before = len(self.signals)
+                    review_before = len(self.candidates_for_ai_validation)
+                    file_findings, file_iocs, file_deps = self._process_file_content(content, item)
+                    state = current_repo_state[item['path']]['data']
+                    state['signals'] = [
+                        {k: v for k, v in s.items() if k != "match_content"} for s in self.signals[signals_before:]
+                    ]
+                    state['review'] = [
+                        {k: v for k, v in r.items() if k != "match_content"}
+                        for r in self.candidates_for_ai_validation[review_before:]
+                    ]
+                    if file_findings:
+                        self.results['findings'].extend(file_findings)
+                        state['findings'] = [dict(f) for f in file_findings]
+                    if file_iocs:
+                        self.results['extracted_iocs'].extend(file_iocs)
+                        state['extracted_iocs'] = [dict(i) for i in file_iocs]
+                    if file_deps:
+                        for dep_file, pkgs in file_deps.items():
+                            self.results['dependencies'].setdefault(dep_file, []).extend(pkgs)
+                        state['dependencies'] = file_deps
+                except Exception as exc:
+                    logging.error(f"Erro processando {item.get('path')}: {exc}")
 
-                if fname in self.sensitive_filenames:
-                    self.candidates_for_ai_validation.append({
-                        "description": f"Arquivo sensivel detectado: {fname}",
-                        "file": fpath,
-                        "type": "Sensitive File",
-                        "match_content": f"Filename: {fname}"
-                    })
-
-                if any(fname.endswith(ext) for ext in self.interesting_extensions) or fname in self.dependency_files or fname in self.sensitive_filenames:
-                    files_to_inspect.append(file_info)
-
-            with ThreadPoolExecutor(max_workers=10) as executor:
-                future_to_file = {executor.submit(self.api_client.get_repository_file_content, item): item for item in files_to_inspect}
-                for future in as_completed(future_to_file):
-                    item = future_to_file[future]
-                    try:
-                        content = future.result(timeout=30)
-                        if not content:
-                            continue
-                        file_findings, file_iocs, file_deps = self._process_file_content(content, item)
-                        if file_findings:
-                            self.results['findings'].extend(file_findings)
-                            current_repo_state[item['path']]['data']['findings'] = file_findings
-                        if file_iocs:
-                            self.results['extracted_iocs'].extend(file_iocs)
-                            current_repo_state[item['path']]['data']['extracted_iocs'] = file_iocs
-                        if file_deps:
-                            for dep_file, pkgs in file_deps.items():
-                                self.results['dependencies'].setdefault(dep_file, []).extend(pkgs)
-                            current_repo_state[item['path']]['data']['dependencies'] = file_deps
-                    except Exception as exc:
-                        logging.error(f"Erro processando {item.get('path')}: {exc}")
+        self.results["stats"] = {
+            "files_listed": len(all_repo_files),
+            "files_inspected": len(files_to_inspect),
+            "files_ignored": skipped,
+            "files_cached": len(all_repo_files) - len(files_to_analyze),
+        }
 
         self._analyze_dependencies()
         self._check_extracted_iocs_reputation()
+        self._escalate_install_hooks()
         self._validate_findings_with_ai()
-
         self._correlate_findings()
 
         self._update_status("Finalizando analise...")
         for file, deps_list in self.results["dependencies"].items():
-            seen: set = set()
-            unique_deps: list = []
+            seen: Set[Any] = set()
+            unique_deps: List[Any] = []
             for dep in deps_list:
-                if isinstance(dep, dict):
-                    key = (dep.get('name', ''), dep.get('version', ''))
-                else:
-                    key = dep
+                key = (dep.get('name', ''), dep.get('version', '')) if isinstance(dep, dict) else dep
                 if key not in seen:
                     seen.add(key)
                     unique_deps.append(dep)
@@ -725,10 +986,15 @@ class RepositoryAnalyzer:
             self.results["dependencies"][file] = unique_deps
 
         self.results["findings"] = self._deduplicate_findings(self.results["findings"])
+        for finding in self.results["findings"]:
+            self._finalize(finding)
+            finding.pop("value_id", None)
+        for item in self.results["review"]:
+            item.pop("context_line", None)
 
         severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
-        self.results["findings"].sort(key=lambda x: severity_order.get(x["severity"], 99))
-
+        self.results["findings"].sort(key=lambda x: (severity_order.get(x.get("severity"), 99), x.get("file", ""), x.get("line") or 0))
+        self.results["review"].sort(key=lambda x: (-(x.get("confidence") or 0.0), x.get("file", "")))
         self.results["risk_score"] = self._calculate_risk_score(self.results["findings"])
 
         return self.results, current_repo_state

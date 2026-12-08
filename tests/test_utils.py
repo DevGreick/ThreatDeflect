@@ -113,3 +113,21 @@ class TestSafeGetData:
         assert safe_get(nested_dict, "data.attributes.nonexistent.key") is None
         assert safe_get(nested_dict, "data.attributes.nonexistent.key", default="fallback") == "fallback"
         assert safe_get(None, "data.path", default="fallback") == "fallback"
+
+def test_get_secret_prefers_environment(monkeypatch):
+    from threatdeflect.utils import utils
+    monkeypatch.setenv("THREATDEFLECT_VIRUSTOTAL_API_KEY", "from-env")
+    assert utils.get_secret("virustotal_api_key") == "from-env"
+
+
+def test_get_secret_survives_broken_keyring(monkeypatch):
+    from threatdeflect.utils import utils
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("secret service not available")
+
+    monkeypatch.delenv("THREATDEFLECT_VIRUSTOTAL_API_KEY", raising=False)
+    monkeypatch.setattr(utils.keyring, "get_password", broken)
+    monkeypatch.setattr(utils.keyring, "set_password", broken)
+    assert utils.get_secret("virustotal_api_key") is None
+    assert utils.set_secret("virustotal_api_key", "value") is False

@@ -3,68 +3,87 @@
 import logging
 import configparser
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from textwrap import dedent
 import sys  # ADICIONADO
 import os   # ADICIONADO
 
 import typer
-import keyring
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.table import Table
 
 from threatdeflect.core import engine
 from threatdeflect.core.engine import AnalysisError, NoValidTargetsError
-from threatdeflect.utils.utils import is_file_writable, parse_repo_urls, get_config_path, get_log_path
+from threatdeflect.utils.utils import (
+    is_file_writable, parse_repo_urls, get_config_path, get_log_path, get_secret, set_secret, secret_env_name,
+)
 from threatdeflect.api.api_client import ApiClient
 from threatdeflect.ui.translations import T, translator
-import click
+try:
+    import click
+except ModuleNotFoundError:
+    from typer import _click as click
 
-# --- i18n: Translate Click/Typer internal labels to match active language ---
+_CLICK_CORE = getattr(click, "core", click)
+_HELP_FORMATTER = getattr(click, "HelpFormatter", None)
+_COMMAND = getattr(click, "Command", None) or getattr(_CLICK_CORE, "Command", None)
+_GROUP = (
+    getattr(click, "Group", None)
+    or getattr(_CLICK_CORE, "Group", None)
+    or getattr(click, "MultiCommand", None)
+)
+
 if translator.language == "pt_br":
-    _orig_write_heading = click.HelpFormatter.write_heading
     _PT_HEADINGS = {
         "Options": "Opções",
         "Commands": "Comandos",
         "Arguments": "Argumentos",
     }
 
-    def _i18n_heading(self, heading):
-        return _orig_write_heading(self, _PT_HEADINGS.get(heading, heading))
-    click.HelpFormatter.write_heading = _i18n_heading
+    if _HELP_FORMATTER is not None and hasattr(_HELP_FORMATTER, "write_heading"):
+        _orig_write_heading = _HELP_FORMATTER.write_heading
 
-    _orig_write_usage = click.HelpFormatter.write_usage
+        def _i18n_heading(self, heading):
+            return _orig_write_heading(self, _PT_HEADINGS.get(heading, heading))
+        _HELP_FORMATTER.write_heading = _i18n_heading
 
-    def _i18n_usage(self, prog, args="", prefix=None):
-        return _orig_write_usage(self, prog, args, prefix=("Uso: " if prefix is None else prefix))
-    click.HelpFormatter.write_usage = _i18n_usage
+    if _HELP_FORMATTER is not None and hasattr(_HELP_FORMATTER, "write_usage"):
+        _orig_write_usage = _HELP_FORMATTER.write_usage
 
-    _orig_get_help_option = click.Command.get_help_option
+        def _i18n_usage(self, prog, args="", prefix=None):
+            return _orig_write_usage(self, prog, args, prefix=("Uso: " if prefix is None else prefix))
+        _HELP_FORMATTER.write_usage = _i18n_usage
 
-    def _i18n_help_option(self, ctx):
-        opt = _orig_get_help_option(self, ctx)
-        if opt is not None:
-            opt.help = "Mostra esta mensagem e encerra."
-        return opt
-    click.Command.get_help_option = _i18n_help_option
+    if _COMMAND is not None and hasattr(_COMMAND, "get_help_option"):
+        _orig_get_help_option = _COMMAND.get_help_option
 
-    _orig_multi_format_usage = click.MultiCommand.format_usage
+        def _i18n_help_option(self, ctx):
+            opt = _orig_get_help_option(self, ctx)
+            if opt is not None:
+                opt.help = "Mostra esta mensagem e encerra."
+            return opt
+        _COMMAND.get_help_option = _i18n_help_option
 
-    def _i18n_multi_format_usage(self, ctx, formatter):
-        orig_opts, orig_sub = self.options_metavar, self.subcommand_metavar
-        self.options_metavar = "[OPÇÕES]"
-        self.subcommand_metavar = "COMANDO [ARGS]..."
-        _orig_multi_format_usage(self, ctx, formatter)
-        self.options_metavar, self.subcommand_metavar = orig_opts, orig_sub
-    click.MultiCommand.format_usage = _i18n_multi_format_usage
+    if _GROUP is not None and hasattr(_GROUP, "format_usage"):
+        _orig_multi_format_usage = _GROUP.format_usage
 
-    _orig_collect_usage = click.Command.collect_usage_pieces
+        def _i18n_multi_format_usage(self, ctx, formatter):
+            orig_opts, orig_sub = self.options_metavar, self.subcommand_metavar
+            self.options_metavar = "[OPÇÕES]"
+            self.subcommand_metavar = "COMANDO [ARGS]..."
+            _orig_multi_format_usage(self, ctx, formatter)
+            self.options_metavar, self.subcommand_metavar = orig_opts, orig_sub
+        _GROUP.format_usage = _i18n_multi_format_usage
 
-    def _i18n_collect_usage(self, ctx):
-        pieces = _orig_collect_usage(self, ctx)
-        return ["[OPÇÕES]" if p == "[OPTIONS]" else p for p in pieces]
-    click.Command.collect_usage_pieces = _i18n_collect_usage
+    if _COMMAND is not None and hasattr(_COMMAND, "collect_usage_pieces"):
+        _orig_collect_usage = _COMMAND.collect_usage_pieces
+
+        def _i18n_collect_usage(self, ctx):
+            pieces = _orig_collect_usage(self, ctx)
+            return ["[OPÇÕES]" if p == "[OPTIONS]" else p for p in pieces]
+        _COMMAND.collect_usage_pieces = _i18n_collect_usage
 
     # Patch Typer's Rich panel titles (Options/Commands/Arguments boxes)
     try:
@@ -158,6 +177,9 @@ repo_examples = dedent(f"""
 
       [cyan]# {T('cli_repo_example3_desc')}[/cyan]
       [green]$ threatdeflect repo https://github.com/some/repo -o audit_results.xlsx[/green]
+
+      [cyan]# {T('cli_repo_example4_desc')}[/cyan]
+      [green]$ threatdeflect repo . --fail-on high[/green]
 """)
 
 config_examples = dedent(f"""
@@ -351,6 +373,45 @@ def analyze_files(
         console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
         raise typer.Exit(code=1)
 
+FAIL_ON_LEVELS = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+SEVERITY_STYLE = {"CRITICAL": "bold white on red", "HIGH": "bold red", "MEDIUM": "yellow", "LOW": "cyan"}
+SUMMARY_ROWS = 15
+
+
+def _print_repo_summary(results: Dict[str, Any]) -> int:
+    findings = [f for repo in results.get("repositories", []) for f in repo.get("findings", [])]
+    review_count = sum(len(repo.get("review", [])) for repo in results.get("repositories", []))
+    console.rule(f"[bold]{T('cli_repo_summary_title')}")
+    if not findings:
+        console.print(f"[bold green]{T('cli_repo_no_findings')}[/]")
+    else:
+        table = Table(show_lines=False, header_style="bold")
+        table.add_column(T('cli_col_severity'), no_wrap=True)
+        table.add_column(T('cli_col_type'))
+        table.add_column(T('cli_col_location'), overflow="fold")
+        table.add_column(T('cli_col_evidence'), overflow="fold")
+        ordered = sorted(findings, key=lambda f: (SEVERITY_RANK.get(f.get("severity", ""), 9), f.get("file", "")))
+        for finding in ordered[:SUMMARY_ROWS]:
+            severity = finding.get("severity", "")
+            location = finding.get("file", "")
+            if finding.get("line"):
+                location = f"{location}:{finding['line']}"
+            table.add_row(
+                f"[{SEVERITY_STYLE.get(severity, 'white')}]{severity}[/]",
+                finding.get("type", ""),
+                escape(location),
+                escape(str(finding.get("evidence", "") or "")),
+            )
+        console.print(table)
+        if len(ordered) > SUMMARY_ROWS:
+            console.print(f"[dim]{T('cli_more_findings', count=len(ordered) - SUMMARY_ROWS)}[/]")
+    if review_count:
+        console.print(f"[dim]{T('cli_repo_review_pending', count=review_count)}[/]")
+    ranks = [SEVERITY_RANK.get(f.get("severity", ""), 9) for f in findings]
+    return min(ranks) if ranks else 9
+
+
 @app.command(
     name="repo",
     help=T('cli_repo_command_help'),
@@ -366,13 +427,26 @@ def analyze_repos(
     ai_model: Optional[str] = typer.Option(
         None, "--ai",
         help=T('cli_option_ai_help')
-    )
+    ),
+    paranoid: bool = typer.Option(
+        False, "--paranoid", "-p",
+        help=T('cli_repo_option_paranoid_help')
+    ),
+    fail_on: str = typer.Option(
+        "none", "--fail-on",
+        help=T('cli_repo_option_fail_on_help')
+    ),
 ) -> None:
+    fail_on_key = fail_on.strip().lower()
+    if fail_on_key != "none" and fail_on_key not in FAIL_ON_LEVELS:
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_invalid_fail_on', value=fail_on)}")
+        raise typer.Exit(code=1)
+
     valid_urls, _, _ = parse_repo_urls("\n".join(urls))
     if not valid_urls:
         console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_no_valid_repos')}")
         raise typer.Exit(code=1)
-        
+
     console.print(f":package: {T('cli_analyzing_repos', count=len(valid_urls))}")
 
     try:
@@ -381,11 +455,12 @@ def analyze_repos(
                 status.update(f"[bold green]{T('cli_status_analyzing_repos')}... {current}/{total}")
 
             results = engine.run_repo_analysis(
-                valid_urls, output, cli_log_callback, progress_callback
+                valid_urls, output, cli_log_callback, progress_callback, include_low_confidence=paranoid,
             )
-        
+
         console.print(f"\n[bold green]{T('cli_analysis_success')}[/]")
         console.print(f"{T('cli_report_saved_to')} [link=file://{output.resolve()}]{output}[/link]")
+        worst_rank = _print_repo_summary(results or {})
 
         if ai_model and results:
             with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=ai_model)}...", spinner="moon"):
@@ -396,6 +471,10 @@ def analyze_repos(
     except AnalysisError:
         console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
         raise typer.Exit(code=1)
+
+    if fail_on_key != "none" and worst_rank <= FAIL_ON_LEVELS[fail_on_key]:
+        console.print(f"[bold red]{T('cli_repo_fail_on_triggered', severity=fail_on_key.upper())}[/]")
+        raise typer.Exit(code=2)
 
 
 KEYRING_MAP = {
@@ -422,7 +501,12 @@ def set_key(
             console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_keys_mismatch')}")
             raise typer.Exit(code=1)
 
-    keyring.set_password("vtotalscan", KEYRING_MAP[service_lower], key)
+    if not set_secret(KEYRING_MAP[service_lower], key):
+        console.print(
+            f"[bold red]{T('cli_error_prefix')}[/] Keyring do sistema indisponível. "
+            f"Defina a variável de ambiente {secret_env_name(KEYRING_MAP[service_lower])}."
+        )
+        raise typer.Exit(code=1)
     console.print(f"[bold green]{T('cli_success_prefix')}[/] {T('cli_success_key_saved', service=service_lower)}")
 
 @config_app.command("set-ollama", help=T('cli_config_set_ollama_help'))
@@ -502,7 +586,7 @@ def show_config():
     table = Table(T('cli_config_table_header_setting'), T('cli_config_table_header_status'), show_lines=True)
     
     for service, key_name in KEYRING_MAP.items():
-        status = f"[green]{T('cli_status_configured')}[/green]" if keyring.get_password("vtotalscan", key_name) else f"[yellow]{T('cli_status_not_configured')}[/yellow]"
+        status = f"[green]{T('cli_status_configured')}[/green]" if get_secret(key_name) else f"[yellow]{T('cli_status_not_configured')}[/yellow]"
         table.add_row(f"{T('cli_api_key_for')} {service.capitalize()}", status)
     
     config_path = get_config_path()

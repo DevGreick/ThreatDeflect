@@ -27,7 +27,6 @@ ignore_patterns:
     - /build/
     - /out/
     - /target/
-    - /bin/
     - /obj/
     - /release/
     - /debug/
@@ -49,26 +48,10 @@ ignore_patterns:
     - /__snapshots__/
 
     # Documentation
-    - /docs/
-    - /doc/
     - /man/
     - /help/
 
     # Examples & demos (alto volume de falsos positivos)
-    - /samples/
-    - /examples/
-    - /example/
-    - /demo/
-    - /demos/
-    - /tutorials/
-    - /fixtures/
-    - /testdata/
-    - /test_data/
-    - /mock/
-    - /mocks/
-    - /stub/
-    - /stubs/
-
     # VCS
     - /.git/
     - /.svn/
@@ -90,14 +73,7 @@ ignore_patterns:
     - /.vscode/
 
     # Temp & logs
-    - /tmp/
-    - /temp/
-    - /log/
-    - /logs/
-
     # Static assets (nunca contem segredos)
-    - /assets/
-    - /static/
     - /media/
     - /public/images/
     - /public/fonts/
@@ -124,7 +100,6 @@ ignore_patterns:
     - /.m2/
 
     # Migrations (SQL gerado, nao segredos)
-    - /migrations/
     - /alembic/versions/
 
   files:
@@ -150,26 +125,13 @@ ignore_patterns:
     - jsconfig.json
     - .eslintrc
     - .eslintrc.json
-    - .eslintrc.js
     - .prettierrc
     - .prettierrc.json
     - .babelrc
     - .editorconfig
     - .stylelintrc
     - .browserslistrc
-    - babel.config.js
     - babel.config.json
-    - webpack.config.js
-    - rollup.config.js
-    - vite.config.js
-    - vite.config.ts
-    - next.config.js
-    - nuxt.config.js
-    - tailwind.config.js
-    - postcss.config.js
-    - jest.config.js
-    - jest.config.ts
-    - vitest.config.ts
     - .swcrc
 
     # Git metadata
@@ -301,6 +263,20 @@ file_scan_targets:
   interesting_extensions:
     # Linguagens de programacao
     - .js
+    - .vue
+    - .svelte
+    - .astro
+    - .html
+    - .htm
+    - .ipynb
+    - .pem
+    - .key
+    - .ppk
+    - .asc
+    - .p8
+    - .plist
+    - .xcconfig
+    - .gradle
     - .jsx
     - .ts
     - .tsx
@@ -391,6 +367,10 @@ file_scan_targets:
   sensitive_filenames:
     # Environment files (alta probabilidade de segredos)
     - .env
+    - secrets.txt
+    - passwords.txt
+    - credentials.txt
+    - tokens.txt
     - .env.local
     - .env.development
     - .env.production
@@ -499,6 +479,19 @@ severity_map:
   Supabase Service Key: CRITICAL
   Discord Webhook: CRITICAL
   Slack Incoming Webhook: CRITICAL
+  GitHub Fine-Grained Token: CRITICAL
+  OpenAI API Key: CRITICAL
+  Anthropic API Key: CRITICAL
+  Hugging Face Token: CRITICAL
+  Shopify Token: CRITICAL
+  Postman API Key: CRITICAL
+  HashiCorp Vault Token: CRITICAL
+  Age Secret Key: CRITICAL
+  Doppler Token: CRITICAL
+  Databricks Token: CRITICAL
+  Linear API Key: HIGH
+  Grafana Service Account Token: HIGH
+  Atlassian API Token: CRITICAL
   Crypto Mining: CRITICAL
   JNDI Injection: CRITICAL
   GCP Service Account Key: CRITICAL
@@ -519,30 +512,36 @@ severity_map:
   NPM Dangerous Hook: HIGH
   Cloud Metadata SSRF: HIGH
   Encoded Payload Execution: HIGH
-  Docker Socket Mount: HIGH
+  Docker Socket Mount: MEDIUM
   SSH Key Injection: HIGH
   Sensitive File Access: HIGH
   Validated Generic API Key: HIGH
   Remote Code Loading: HIGH
   Paste Service C2: HIGH
+  Trojan Source: HIGH
+  Hardcoded Password: HIGH
+  Unsafe Deserialization: HIGH
   Validated Suspicious Command: MEDIUM
   Crontab Injection: MEDIUM
   Tunnel Service URL: MEDIUM
-  Unsafe Deserialization: MEDIUM
+  Obfuscated JavaScript: MEDIUM
+  Invisible Whitespace: MEDIUM
 
   # MEDIUM: Requer contexto para confirmar
   Password in URL: MEDIUM
-  Twilio SID: MEDIUM
   JSON Web Token (JWT): MEDIUM
-  Google OAuth Client ID: MEDIUM
-  Suspicious JS Keyword: MEDIUM
-  High Entropy String: MEDIUM
+
+  Secret in Config File: HIGH
+  Sensitive File: HIGH
+  Scan Error: INFO
 
   # LOW: Indicadores fracos, dependem de validacao por IA
-  Sensitive File: LOW
-  Generic API Key: LOW
-  Suspicious Command: LOW
-  Invisible Whitespace: LOW
+  Generic API Key: HIGH
+  Suspicious Command: HIGH
+  Twilio SID: LOW
+  Google OAuth Client ID: LOW
+  Suspicious JS Keyword: LOW
+  High Entropy String: LOW
 
 # --- REGRAS DE DETECCAO ---
 # Cada regra tem um id (referenciado no severity_map) e um pattern (regex).
@@ -552,7 +551,7 @@ severity_map:
 rules:
   # ── Chaves privadas ──
   - id: Private Key
-    pattern: "-----BEGIN ((EC|RSA|OPENSSH|DSA|PGP) )?PRIVATE KEY(----- |-{5})"
+    pattern: "-----BEGIN ((EC|RSA|OPENSSH|DSA|PGP|ENCRYPTED) )?PRIVATE KEY( BLOCK)?-----"
 
   # ── AWS ──
   # AKIA/ASIA prefixos sao unicos da AWS, word boundary previne substrings
@@ -565,12 +564,14 @@ rules:
   # Prefixos ghp_/glpat- sao unicos, \b suficiente
   - id: GitHub Token
     pattern: '\b(ghp|gho|ghu|ghs|ghr)_[0-9a-zA-Z]{36}\b'
+  - id: GitHub Fine-Grained Token
+    pattern: '\bgithub_pat_[0-9A-Za-z]{22}_[0-9A-Za-z]{59}\b'
   - id: GitLab PAT
-    pattern: '\bglpat-[0-9a-zA-Z\-_]{20}\b'
+    pattern: '\bglpat-[0-9a-zA-Z\-_]{20,64}\b'
 
   # ── Messaging / Chat ──
   - id: Slack Token
-    pattern: '\bxox[baprs]-[0-9a-zA-Z\-]{10,48}\b'
+    pattern: '\bxox[baprs]-[0-9a-zA-Z\-]{10,100}\b'
   - id: Telegram Bot Token
     pattern: '\b[0-9]{8,10}:[A-Za-z0-9_-]{35}\b'
   - id: Discord Bot Token
@@ -623,6 +624,34 @@ rules:
   - id: PyPI Token
     pattern: '\bpypi-[A-Za-z0-9_-]{16,}\b'
 
+  # ── IA / LLM providers ──
+  - id: OpenAI API Key
+    pattern: '\bsk-(?:(?:proj|svcacct|admin)-)?[A-Za-z0-9_-]{20,}T3BlbkFJ[A-Za-z0-9_-]{20,}\b'
+  - id: Anthropic API Key
+    pattern: '\bsk-ant-(?:api03|admin01)-[A-Za-z0-9_-]{93}AA\b'
+  - id: Hugging Face Token
+    pattern: '\bhf_[A-Za-z]{34}\b'
+
+  # ── SaaS / DevOps ──
+  - id: Shopify Token
+    pattern: '\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b'
+  - id: Postman API Key
+    pattern: '\bPMAK-[a-f0-9]{24}-[a-f0-9]{34}\b'
+  - id: HashiCorp Vault Token
+    pattern: '\bhvs\.[A-Za-z0-9_-]{90,120}\b'
+  - id: Age Secret Key
+    pattern: '\bAGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}\b'
+  - id: Doppler Token
+    pattern: '\bdp\.(?:pt|st|sa|ct|scim|audit)\.[a-zA-Z0-9]{40,44}\b'
+  - id: Databricks Token
+    pattern: '\bdapi[a-f0-9]{32}(?:-\d)?\b'
+  - id: Linear API Key
+    pattern: '\blin_api_[A-Za-z0-9]{40}\b'
+  - id: Grafana Service Account Token
+    pattern: '\bglsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}\b'
+  - id: Atlassian API Token
+    pattern: '\bATATT3[A-Za-z0-9_\-=]{186}\b'
+
   # ── Database connection strings ──
   - id: Database Connection String
     pattern: '(?i)(mongodb(\+srv)?|postgres(ql)?|mysql|mssql|redis|amqp|rabbitmq)://[^\s:]+:[^\s@]+@[^\s]+'
@@ -639,13 +668,17 @@ rules:
   - id: Generic API Key
     pattern: '(?i)(api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|auth[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*["''][0-9a-zA-Z\-_/+=]{20,}["'']'
 
+  # ── Senha atribuida diretamente no codigo ──
+  - id: Hardcoded Password
+    pattern: '(?i)(?:password|passwd|\bpwd|senha|passphrase|\bdb_pass)["'']?\s*(?:=>|:=|[:=])\s*["''][^"''\s]{8,64}["'']'
+
   # ── Execucao remota (pipe direto para shell) ──
   - id: Remote Script Execution
     pattern: '(curl|wget)\s+[^|;]+\|\s*(sudo\s+)?(bash|sh|zsh|python[23]?|perl|ruby|node)'
 
   # ── Comandos suspeitos (reverse shells, backdoors — so fora de safe context) ──
   - id: Suspicious Command
-    pattern: '(mkfifo|/dev/tcp/|nc\s+-[elp]|ncat\s+(-e|--exec)|socat\s+exec|bash\s+-i\s+>&|python[23]?\s+-c\s+.*socket|perl\s+-e\s+.*socket|ruby\s+-rsocket|php\s+-r\s+.*fsockopen)'
+    pattern: '((?:ba)?sh\s+-i\s+[>&]+\s*/dev/tcp/|/dev/tcp/[^/\s]+/\d+\s+0>&1|\bnc(?:at)?\s+(?:-[a-z]*e\s|--exec\b|-c\s+(?:/bin/)?(?:ba)?sh)|mkfifo\s+\S+.*\|\s*(?:/bin/)?(?:ba)?sh\b.*\|\s*nc(?:at)?\b|socat\s+[^|]*exec:|python[23]?\s+-c\s+.*socket.*(?:dup2|pty\.spawn|subprocess)|perl\s+-e\s+.*socket.*(?:exec|open)|ruby\s+-rsocket\s+-e|php\s+-r\s+.*fsockopen.*(?:exec|shell_exec|system|proc_open))'
 
   # ── PowerShell ofuscado ──
   - id: PowerShell Encoded
@@ -662,12 +695,12 @@ rules:
   # Acesso ao metadata service para roubar credenciais IAM/tokens temporarios
   # 169.254.169.254 (AWS/GCP/Azure), metadata.google.internal, metadata.azure.com
   - id: Cloud Metadata SSRF
-    pattern: '(169\.254\.169\.254|metadata\.google\.internal|metadata\.azure\.com|100\.100\.100\.200)'
+    pattern: '(169\.254\.169\.254/latest/(?:meta-data/iam/security-credentials|user-data)|metadata\.google\.internal/computeMetadata/v1/instance/service-accounts/[^/\s]+/token|169\.254\.169\.254/metadata/identity/oauth2/token|100\.100\.100\.200/latest/meta-data/ram/security-credentials)'
 
   # ── Crypto Mining ──
   # Mineradores escondidos no codigo: protocolos stratum, binarios conhecidos, pools
   - id: Crypto Mining
-    pattern: '(?i)(stratum\+tcp://|stratum\+ssl://|\bxmrig\b|coinhive|cryptonight|moneroocean\.stream|minergate\.com|nanopool\.org|nicehash\.com|hashvault\.pro|supportxmr\.com)'
+    pattern: '(?i)(stratum\+(?:tcp|ssl|tls)://[a-z0-9.-]+\.[a-z]{2,}:\d{2,5}|\bxmrig(?:\.exe)?\b|coinhive\.min\.js|moneroocean\.stream|minergate\.com|nanopool\.org|nicehash\.com|hashvault\.pro|supportxmr\.com|c3pool\.com|unmineable\.com)'
 
   # ── JNDI Injection (Log4Shell e variantes) ──
   # ${jndi:ldap://attacker.com/exploit} — CVE-2021-44228 e bypass variants
@@ -677,7 +710,7 @@ rules:
   # ── Encoded Payload Execution ──
   # Base64/hex decodificado e executado: backdoor ofuscado classico
   - id: Encoded Payload Execution
-    pattern: '(base64\s+(-d|--decode)\s*\|\s*(sudo\s+)?(bash|sh|zsh|python[23]?|perl|ruby|node)|exec\s*\(.*b64decode\s*\(|eval\s*\(\s*atob\s*\(|echo\s+[A-Za-z0-9+/=]{40,}\s*\|\s*base64\s+(-d|--decode))'
+    pattern: '(base64\s+(-d|--decode)\s*\|\s*(sudo\s+)?(bash|sh|zsh|python[23]?|perl|ruby|node)|\bexec\s*\(\s*(?:[\w.]*\()*(?:base64\.b64decode|b64decode|zlib\.decompress|marshal\.loads|codecs\.decode|bytes\.fromhex)|\b(?:eval|Function)\s*\(\s*(?:atob|unescape|String\.fromCharCode|Buffer\.from\([^)]*base64)|echo\s+[A-Za-z0-9+/=]{40,}\s*\|\s*base64\s+(-d|--decode))'
 
   # ── Docker Socket Mount (escape de container) ──
   # Montar docker.sock da acesso root ao host — escape trivial
@@ -717,7 +750,7 @@ rules:
   # ── Unsafe Deserialization ──
   # Desserializacao insegura permite RCE: pickle, yaml.unsafe_load, PHP unserialize
   - id: Unsafe Deserialization
-    pattern: '(pickle\.loads?\s*\(|yaml\.unsafe_load\s*\(|marshal\.loads?\s*\(|phpinfo\s*\(\s*\)|unserialize\s*\()'
+    pattern: '((?:pickle|cPickle|dill|marshal)\.loads?\s*\(\s*(?:base64\.|zlib\.|bz2\.|lzma\.|codecs\.|binascii\.|requests\.|urllib|urlopen|[\w.]*\.recv\(|request\.(?:data|body|form|args|files|get_data))|yaml\.unsafe_load\s*\(\s*(?:requests\.|urllib|urlopen|request\.)|\bunserialize\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE))'
 
   # ── Remote Code Loading (fetch + eval/exec) ──
   # Busca codigo de URL externa e executa: padrao classico de supply chain attack
@@ -728,7 +761,3 @@ rules:
   # URLs de servicos de paste usados como C2, staging ou exfiltracao de dados
   - id: Paste Service C2
     pattern: '(?i)https?://[a-z0-9.-]*\b(npoint\.io|pastebin\.com|paste\.ee|hastebin\.com|dpaste\.org|ghostbin\.|rentry\.(co|org)|controlc\.com|justpaste\.it|paste\.mozilla\.org|termbin\.com|ix\.io|sprunge\.us|0x0\.st|transfer\.sh|file\.io)\b'
-
-  # ── Whitespace invisivel (tecnicas de ofuscacao) ──
-  - id: Invisible Whitespace
-    pattern: "[\u200B\u200C\u200D\u2060\uFEFF]"

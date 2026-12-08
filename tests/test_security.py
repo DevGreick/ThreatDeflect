@@ -21,8 +21,7 @@ from threatdeflect.utils.utils import (
 class TestSSRFEndpointValidation:
 
     def _make_client(self, endpoint: str) -> Any:
-        with patch("threatdeflect.api.api_client.keyring") as mock_kr:
-            mock_kr.get_password.return_value = None
+        with patch("threatdeflect.api.api_client.get_secret", return_value=None):
             from threatdeflect.api.api_client import ApiClient
             client = ApiClient()
             client.ai_endpoint = endpoint
@@ -175,8 +174,7 @@ class TestLockFileParsing:
 
     @pytest.fixture
     def analyzer(self) -> Any:
-        with patch("threatdeflect.api.api_client.keyring") as mock_kr:
-            mock_kr.get_password.return_value = None
+        with patch("threatdeflect.api.api_client.get_secret", return_value=None):
             from threatdeflect.api.api_client import ApiClient
             from threatdeflect.core.repository_analyzer import RepositoryAnalyzer
             client = ApiClient()
@@ -248,8 +246,7 @@ class TestNPMDangerousHooks:
 
     @pytest.fixture
     def analyzer(self) -> Any:
-        with patch("threatdeflect.api.api_client.keyring") as mock_kr:
-            mock_kr.get_password.return_value = None
+        with patch("threatdeflect.api.api_client.get_secret", return_value=None):
             from threatdeflect.api.api_client import ApiClient
             from threatdeflect.core.repository_analyzer import RepositoryAnalyzer
             client = ApiClient()
@@ -262,8 +259,10 @@ class TestNPMDangerousHooks:
         })
         file_info = {"path": "package.json", "name": "package.json"}
         findings, _, _ = analyzer._process_file_content(content, file_info)
-        hook_findings = [f for f in findings if f["type"] == "NPM Dangerous Hook"]
-        assert len(hook_findings) >= 1
+        assert not [f for f in findings if f["type"] == "NPM Dangerous Hook"]
+        review = [c for c in analyzer.candidates_for_ai_validation if c["type"] == "NPM Dangerous Hook"]
+        assert len(review) == 1
+        assert review[0]["hook_target"] == "exploit.js"
 
     def test_detects_curl_pipe_bash(self, analyzer: Any) -> None:
         content = json.dumps({

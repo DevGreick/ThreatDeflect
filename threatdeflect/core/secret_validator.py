@@ -36,27 +36,19 @@ def validate_finding(finding: Dict[str, Any]) -> float:
     return max(0.0, min(1.0, adjusted))
 
 
+AWS_KEY_PREFIXES = ("AKIA", "ASIA", "AGPA", "AIDA", "AROA", "AIPA", "ANPA", "ANVA", "A3T")
+AWS_BASE32 = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+
+
 def _validate_aws_key(value: str, confidence: float) -> float:
-    key = value.strip()
-    if key.startswith("AKIA"):
-        key_body = key[4:]
-    else:
-        prefix_match = re.match(r'AKIA[A-Z0-9]+', key)
-        if prefix_match:
-            key = prefix_match.group()
-            key_body = key[4:]
-        else:
-            return confidence * 0.5
-
-    if len(key) != 20:
-        return confidence * 0.3
-
-    if key in KNOWN_FAKE_AWS_KEYS:
+    match = re.search(r'(A3T[A-Z0-9]|AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA)[A-Z0-9]{16}', value.strip())
+    if not match:
+        return confidence * 0.5
+    key = match.group()
+    if key in KNOWN_FAKE_AWS_KEYS or key.endswith("EXAMPLE"):
         return 0.05
-
-    if not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" for c in key_body):
+    if not all(c in AWS_BASE32 for c in key[4:]):
         return confidence * 0.4
-
     return confidence
 
 

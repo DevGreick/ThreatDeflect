@@ -27,7 +27,7 @@ jobs:
             platform: Windows
             gui_artifact: ThreatDeflect-GUI-Windows.exe
             cli_artifact: ThreatDeflect-CLI-Windows.exe
-          - os: macos-14
+          - os: macos-15
             platform: macOS
             gui_artifact: ThreatDeflect-GUI-macOS
             cli_artifact: ThreatDeflect-CLI-macOS

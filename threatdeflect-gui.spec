@@ -2,6 +2,7 @@
 import sys
 import os
 from pathlib import Path
+from PyInstaller.utils.hooks import copy_metadata
 from PyInstaller.utils.hooks import collect_dynamic_libs
 
 # --- CONFIGURAÇÃO DE CAMINHOS ---
@@ -70,7 +71,7 @@ a = Analysis(
         # ORIGEM (No seu PC)              # DESTINO (Dentro do EXE - Raiz)
         ('threatdeflect/assets',          'assets'), 
         ('threatdeflect/core/rules.yaml', 'core')
-    ],
+    ] + copy_metadata('threatdeflect'),
     hiddenimports=[
         'threatdeflect_rs', # Força o PyInstaller a ver nosso módulo Rust
         'PIL',              # Pillow (frequentemente precisa de ajuda)

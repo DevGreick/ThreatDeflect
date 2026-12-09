@@ -2,6 +2,7 @@
 import sys
 import os
 from pathlib import Path
+from PyInstaller.utils.hooks import copy_metadata
 
 # --- CONFIGURACAO DE CAMINHOS ---
 BASE_DIR = Path(os.getcwd())
@@ -56,7 +57,7 @@ a = Analysis(
     datas=[
         ('threatdeflect/assets/lang', 'assets/lang'),
         ('threatdeflect/core/rules.yaml', 'core'),
-    ],
+    ] + copy_metadata('threatdeflect'),
     hiddenimports=[
         'threatdeflect_rs',
         'click',
@@ -67,7 +68,7 @@ a = Analysis(
     excludes=[
         'PySide6', 'PyQt5', 'PyQt6', 'tkinter',
         'matplotlib', 'numpy', 'pandas', 'scipy',
-        'PIL', 'cv2',
+        'cv2',
     ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,

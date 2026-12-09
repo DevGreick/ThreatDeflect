@@ -31,7 +31,7 @@
 
 <br>
 <div align="center">
-<img src="https://github.com/DevGreick/ThreatDeflect/blob/main/Abertura.png" alt="Screenshot" width="700"/>
+<img src="https://github.com/DevGreick/ThreatDeflect/blob/main/demo.gif" alt="ThreatDeflect scanning a repository: findings by severity, with masked evidence" width="900"/>
 </div>
 
 ---

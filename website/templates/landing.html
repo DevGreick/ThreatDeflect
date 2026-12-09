@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon, copy_command %}
+{% block main %}
+{% set d = t.decimal %}
+<main id="main">
+  <section class="hero">
+    <div class="wrap hero__grid">
+      <div class="hero__copy">
+        <p class="kicker">{{ t.kicker }}</p>
+        <h1 class="hero__title">{% for word in t.headline.split(" ") %}<span class="w{% if word.rstrip('.,') == t.headline_mark %} w--mark{% endif %}" style="--i: {{ loop.index0 }}">{{ word }}</span>{% if not loop.last %} {% endif %}{% endfor %}</h1>
+        <p class="hero__lede">{{ t.lede }}</p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="{{ site.releases }}/latest">{{ icon("download") }}{{ t.cta_primary }}</a>
+          <a class="btn btn--ghost" href="{{ docs_url }}">{{ t.cta_secondary }}{{ icon("arrow") }}</a>
+        </div>
+        <div class="hero__install">
+          <p class="cmd-label">{{ t.install_label }}</p>
+          {{ copy_command(site.install, ui) }}
+        </div>
+      </div>
+      <figure class="scan" data-scan data-paranoid="false" data-start=".5" data-duration="3">
+        <div class="radar" aria-hidden="true">
+          <span class="radar__sweep"></span>
+          <span class="radar__blip radar__blip--report" style="--t: .07; --r: .9" data-line="4"></span>
+          <span class="radar__blip radar__blip--discard" style="--t: .5; --r: .97" data-line="5"></span>
+          <span class="radar__blip radar__blip--review" style="--t: .93; --r: .96" data-line="6"></span>
+        </div>
+        <div class="slip">
+          <div class="slip__head"><span class="slip__file">{{ icon("file") }}{{ t.file }}</span><span class="slip__lang">python</span></div>
+          <ol class="slip__code">
+            <li style="--at: .5s"><code><span class="tk-k">import</span> os</code></li>
+            <li style="--at: .9s"><code> </code></li>
+            <li style="--at: 1.3s"><code>DEBUG <span class="tk-o">=</span> <span class="tk-c">False</span></code></li>
+            <li class="hit hit--report" style="--at: 1.7s"><code>AWS_ACCESS_KEY_ID <span class="tk-o">=</span> <span class="tk-s">"AKIA<span class="redact">Z7Q3MRT2XK4P</span>9BNE"</span></code><span class="verdict"><span class="stamp stamp--report"><b>0{{ d }}93</b>{{ t.stamp_report }}</span><span class="reason">{{ t.reason_report }}</span></span></li>
+            <li class="hit hit--discard" style="--at: 2.1s"><code>EXAMPLE_KEY <span class="tk-o">=</span> <span class="tk-s">"AKIAIOSFODNN7<span>EXAMPLE</span>"</span></code><span class="verdict"><span class="stamp stamp--discard"><b>0{{ d }}06</b>{{ t.stamp_discard }}</span><span class="reason">{{ t.reason_discard }}</span></span></li>
+            <li class="hit hit--review" style="--at: 2.5s"><code>SMTP_PASSWORD <span class="tk-o">=</span> <span class="tk-s">"Tr<span class="redact">0ub4dor&amp;</span>3"</span></code><span class="verdict"><span class="stamp stamp--review"><b>0{{ d }}41</b><span class="stamp__normal">{{ t.stamp_review }}</span><span class="stamp__paranoid">{{ t.stamp_report }}</span></span><span class="reason">{{ t.reason_review }}</span></span></li>
+            <li class="hit hit--ok" style="--at: 2.9s"><code>GITHUB_TOKEN <span class="tk-o">=</span> os.environ[<span class="tk-s">"GITHUB_TOKEN"</span>]</code><span class="verdict"><span class="reason reason--ok">{{ t.reason_env }}</span></span></li>
+          </ol>
+        </div>
+        <div class="gauge" aria-hidden="true">
+          <div class="gauge__track">
+            <span class="gauge__zone gauge__zone--discard"></span>
+            <span class="gauge__zone gauge__zone--review"></span>
+            <span class="gauge__zone gauge__zone--report"></span>
+            <span class="gauge__pin gauge__pin--report" style="--v: .93; --at: 1.7s" data-line="4">L4</span>
+            <span class="gauge__pin gauge__pin--discard" style="--v: .06; --at: 2.1s" data-line="5">L5</span>
+            <span class="gauge__pin gauge__pin--review" style="--v: .41; --at: 2.5s" data-line="6">L6</span>
+          </div>
+          <div class="gauge__scale"><span style="--v: 0">0</span><span style="--v: .3">0{{ d }}30</span><span style="--v: .6">0{{ d }}60</span><span style="--v: 1">1</span></div>
+        </div>
+        <div class="scan__foot">
+          <label class="toggle"><input type="checkbox" data-paranoid-toggle><span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span><span class="toggle__text">{{ t.paranoid }}</span></label>
+          <dl class="tally" aria-live="polite">
+            <div class="tally__item tally__item--report"><dt>{{ t.count_report }}</dt><dd data-count-report>1</dd></div>
+            <div class="tally__item tally__item--review"><dt>{{ t.count_review }}</dt><dd data-count-review>1</dd></div>
+            <div class="tally__item tally__item--discard"><dt>{{ t.count_discard }}</dt><dd>1</dd></div>
+          </dl>
+        </div>
+        <figcaption class="scan__meta"><button class="replay" type="button" data-scan-replay>{{ icon("replay") }}<span>{{ t.replay }}</span></button><span class="scan__caption">{{ t.caption }}</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section score" aria-labelledby="s1-title">
+    <div class="wrap">
+      <header class="section__head section__head--split">
+        <p class="kicker" data-reveal>{{ t.s1_label }}</p>
+        <h2 class="section__title" id="s1-title" data-reveal>{{ t.s1_title }}</h2>
+        <p class="section__lede" data-reveal style="--i: 1">{{ t.s1_text }}</p>
+      </header>
+      <div class="scale" data-reveal>
+        <div class="scale__zone scale__zone--discard">
+          <p class="scale__range">{{ t.zone_discard_range }}</p>
+          <p class="stamp stamp--discard stamp--static">{{ t.stamp_discard }}</p>
+          <p class="scale__text">{{ t.zone_discard_text|code }}</p>
+        </div>
+        <div class="scale__zone scale__zone--review">
+          <p class="scale__range">{{ t.zone_review_range }}</p>
+          <p class="stamp stamp--review stamp--static">{{ t.stamp_review }}</p>
+          <p class="scale__text">{{ t.zone_review_text|code }}</p>
+        </div>
+        <div class="scale__zone scale__zone--report">
+          <p class="scale__range">{{ t.zone_report_range }}</p>
+          <p class="stamp stamp--report stamp--static">{{ t.stamp_report }}</p>
+          <p class="scale__text">{{ t.zone_report_text|code }}</p>
+        </div>
+      </div>
+      <div class="score__grid">
+        <div class="signals" data-reveal>
+          <h3 class="signals__title">{{ t.signals_title }}</h3>
+          <ol class="signals__list">
+            {% for signal in t.signals %}<li><span class="signals__n">{{ "%02d"|format(loop.index) }}</span><span>{{ signal }}</span></li>{% endfor %}
+          </ol>
+        </div>
+        <aside class="memo" data-reveal style="--i: 1">
+          <p class="stamp stamp--report stamp--static memo__stamp">{{ t.paranoid_title }}</p>
+          <p class="memo__text">{{ t.paranoid_text }}</p>
+          <code class="memo__cmd">threatdeflect repo . --paranoid</code>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section class="section fronts" aria-labelledby="s2-title">
+    <div class="wrap">
+      <header class="section__head">
+        <p class="kicker" data-reveal>{{ t.s2_label }}</p>
+        <h2 class="section__title" id="s2-title" data-reveal>{{ t.s2_title }}</h2>
+      </header>
+      <ul class="tags">
+        {% for front in t.fronts %}
+        <li class="tag" data-reveal style="--i: {{ loop.index0 }}">
+          <div class="tag__card">
+            <p class="tag__id">{{ front.tag }}</p>
+            <h3 class="tag__title">{{ front.title }}</h3>
+            <p class="tag__summary">{{ front.summary }}</p>
+            <ul class="tag__points">
+              {% for point in front.points %}<li>{{ point|code }}</li>{% endfor %}
+            </ul>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+
+  <section class="section band" aria-labelledby="s3-title">
+    <div class="wrap band__grid">
+      <div>
+        <p class="kicker" data-reveal>{{ t.s3_label }}</p>
+        <h2 class="section__title" id="s3-title" data-reveal>{{ t.s3_title }}</h2>
+        <ol class="points">
+          {% for point in t.s3_points %}<li data-reveal style="--i: {{ loop.index0 }}"><span class="points__n">3.{{ loop.index }}</span><span>{{ point|code }}</span></li>{% endfor %}
+        </ol>
+      </div>
+      <div class="slip slip--code" data-reveal>
+        <div class="slip__head"><span class="slip__file">{{ icon("file") }}.github/workflows/threatdeflect.yml</span><span class="slip__lang">yaml</span></div>
+        {{ ci_snippet }}
+      </div>
+    </div>
+  </section>
+
+  <section class="section install" aria-labelledby="s4-title">
+    <div class="wrap">
+      <header class="section__head">
+        <p class="kicker" data-reveal>{{ t.s4_label }}</p>
+        <h2 class="section__title" id="s4-title" data-reveal>{{ t.s4_title }}</h2>
+      </header>
+      <ol class="options">
+        {% for option in t.options %}
+        <li class="option" data-reveal style="--i: {{ loop.index0 }}">
+          <p class="option__n" aria-hidden="true">{{ "%02d"|format(loop.index) }}</p>
+          <h3 class="option__title">{{ option.title }}</h3>
+          <p class="option__text">{{ option.text }}</p>
+          {% if option.kind == "download" %}
+          <a class="btn btn--primary" href="{{ site.releases }}/latest">{{ icon("download") }}{{ option.action }}</a>
+          {% elif option.kind == "command" %}
+          {{ copy_command(site.install, ui) }}
+          {% else %}
+          <a class="btn btn--ghost" href="{{ docs_url }}installation/">{{ option.action }}{{ icon("arrow") }}</a>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      <p class="install__note" data-reveal><span>{{ t.uninstall_note|code }}</span><a href="{{ docs_url }}installation/#{{ t.uninstall_anchor }}">{{ t.uninstall_link }}</a></p>
+    </div>
+  </section>
+</main>
+{% endblock %}

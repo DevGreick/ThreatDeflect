@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block main %}
+<div class="docs">
+  <div class="docs__backdrop" data-nav-backdrop></div>
+  <aside class="sidebar" id="sidebar" aria-label="{{ ui.docs }}" data-sidebar>
+    <div class="sidebar__close"><button class="icon-btn" type="button" data-nav-close>{{ icon("close") }}<span class="sr">{{ ui.close }}</span></button></div>
+    <nav aria-label="{{ ui.docs }}">
+      {% for group in groups %}
+      <p class="sidebar__group">{{ group.title }}</p>
+      <ul class="sidebar__list">
+        {% for item in group["items"] %}
+        <li><a href="{{ item.url }}"{% if item.slug == page.slug %} aria-current="page"{% endif %}><span class="sidebar__num">{{ "%02d"|format(item.number) }}</span><span class="sidebar__title">{{ item.title }}</span></a></li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+    </nav>
+  </aside>
+  <main class="docs__main" id="main">
+    <article class="prose" data-pagefind-body>
+      <p class="kicker docs__kicker" data-pagefind-ignore>{{ "%02d"|format(page.number) }} · {{ page.group }}</p>
+      {{ title_html }}
+      {% if toc %}
+      <details class="toc-inline" data-pagefind-ignore>
+        <summary>{{ ui.on_page }}</summary>
+        <ul class="toc-list">
+          {% for entry in toc %}<li class="toc-list__l{{ entry.level }}"><a href="#{{ entry.id }}">{{ entry.name }}</a></li>{% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+      {{ content_html }}
+    </article>
+    {% if page.slug == "index" %}
+    <section class="map" aria-labelledby="map-title">
+      <h2 class="map__title" id="map-title">{{ ui.map }}</h2>
+      {% for group in groups %}
+      <div class="map__group">
+        <p class="map__label">{{ group.title }}</p>
+        <ul class="map__list">
+          {% for item in group["items"] if item.slug != "index" %}
+          <li><a class="map__card" href="{{ item.url }}"><span class="map__num">{{ "%02d"|format(item.number) }}</span><span class="map__name">{{ item.title }}</span><span class="map__desc">{{ item.description }}</span></a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+    <nav class="pager" aria-label="{{ ui.pager }}">
+      {% if prev %}
+      <a class="pager__link pager__link--prev" href="{{ prev.url }}" rel="prev"><span class="pager__dir">{{ icon("arrow-left") }}{{ ui.prev }}</span><span class="pager__title">{{ prev.title }}</span></a>
+      {% endif %}
+      {% if next %}
+      <a class="pager__link pager__link--next" href="{{ next.url }}" rel="next"><span class="pager__dir">{{ ui.next }}{{ icon("arrow") }}</span><span class="pager__title">{{ next.title }}</span></a>
+      {% endif %}
+    </nav>
+  </main>
+  {% if toc %}
+  <aside class="toc" aria-label="{{ ui.on_page }}">
+    <p class="toc__label">{{ ui.on_page }}</p>
+    <ul class="toc-list" data-toc>
+      {% for entry in toc %}<li class="toc-list__l{{ entry.level }}"><a href="#{{ entry.id }}">{{ entry.name }}</a></li>{% endfor %}
+    </ul>
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}

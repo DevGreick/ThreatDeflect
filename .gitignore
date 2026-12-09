@@ -24,7 +24,7 @@ secrets.*
 *.xlsx
 *.pdf
 *.html
-!docs/**/*.html
+!website/templates/**/*.html
 *.xml
 
 dist/
@@ -62,5 +62,6 @@ node_modules/
 CLAUDE.md
 .~lock.*
 uv.lock
+!website/uv.lock
 site/
 _opensquad

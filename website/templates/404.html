@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block main %}
+<main class="notfound" id="main">
+  <div class="wrap">
+    <p class="kicker">{{ ui.not_found_kicker }}</p>
+    <h1 class="notfound__title">{{ ui.not_found_title }}</h1>
+    <p class="notfound__text">{{ ui.not_found_text }}</p>
+    <p class="notfound__text notfound__text--alt" lang="en">{{ ui_en.not_found_title }} {{ ui_en.not_found_text }}</p>
+    <p class="stamp stamp--discard stamp--static notfound__stamp">404</p>
+    <div class="hero__actions">
+      <a class="btn btn--primary" href="{{ home_url }}">{{ ui.not_found_cta }}</a>
+      <a class="btn btn--ghost" href="{{ docs_url }}">{{ ui.docs }}</a>
+    </div>
+  </div>
+</main>
+{% endblock %}

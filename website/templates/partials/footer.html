@@ -1,0 +1,30 @@
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">{{ ui.project }}</p>
+        <ul>
+          <li><a href="{{ site.repo }}">GitHub</a></li>
+          <li><a href="{{ site.releases }}">Releases</a></li>
+          <li><a href="{{ site.crate }}">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">{{ ui.docs }}</p>
+        <ul>
+          <li><a href="{{ docs_url }}installation/">{{ pages["installation"][lang] }}</a></li>
+          <li><a href="{{ docs_url }}cli-reference/">{{ pages["cli-reference"][lang] }}</a></li>
+          <li><a href="{{ docs_url }}changelog/">{{ pages["changelog"][lang] }}</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">{{ ui.license }}</p>
+        <ul>
+          <li>GPL-3.0 · <a href="{{ site.author }}">DevGreick</a></li>
+          <li><a href="{{ site.support }}">{{ ui.support }}</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer>

@@ -1,0 +1,10 @@
+{% from "partials/icons.html" import icon %}
+<dialog class="finder" data-search data-pagefind="{{ site.base }}pagefind/pagefind.js" data-base="{{ site.base }}" data-hint="{{ ui.search_hint }}" data-loading="{{ ui.search_loading }}" data-empty="{{ ui.search_empty }}" data-error="{{ ui.search_error }}" aria-label="{{ ui.search_label }}">
+  <div class="finder__bar">
+    {{ icon("search") }}
+    <input class="finder__input" type="search" placeholder="{{ ui.search_label }}" aria-label="{{ ui.search_label }}" autocomplete="off" spellcheck="false" aria-controls="finder-results" data-search-input>
+    <button class="finder__close" type="button" data-search-close><kbd>Esc</kbd><span class="sr">{{ ui.close }}</span></button>
+  </div>
+  <p class="finder__status" aria-live="polite" data-search-status>{{ ui.search_hint }}</p>
+  <ol class="finder__results" id="finder-results" data-search-results></ol>
+</dialog>

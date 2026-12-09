@@ -1,0 +1,30 @@
+{% from "partials/icons.html" import icon %}
+<header class="masthead">
+  <div class="masthead__inner">
+    {% if kind == "doc" %}
+    <button class="icon-btn masthead__menu" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle>{{ icon("menu") }}<span class="sr">{{ ui.menu }}</span></button>
+    {% endif %}
+    <a class="brand" href="{{ home_url }}"><img class="brand__logo" src="{{ asset('logo-64.png') }}" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+    {% if kind == "doc" %}<a class="brand__section" href="{{ docs_url }}">{{ ui.docs }}</a>{% endif %}
+    <nav class="masthead__nav" aria-label="{{ ui.project }}">
+      {% if kind != "doc" %}<a href="{{ docs_url }}">{{ ui.docs }}</a>{% endif %}
+      <a href="{{ site.releases }}/latest">{{ ui.releases }}</a>
+      <a href="{{ site.repo }}">{{ icon("github") }}<span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      {% if kind == "doc" %}
+      <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog">{{ icon("search") }}<span class="search-trigger__label">{{ ui.search }}</span><kbd>Ctrl K</kbd><span class="sr">{{ ui.search_label }}</span></button>
+      {% endif %}
+      <div class="langs" role="group" aria-label="{{ ui.lang_switch }}">
+        {% for item in languages %}
+        {% if item.lang == lang %}
+        <span class="langs__item" aria-current="true" lang="{{ item.code }}" title="{{ item.name }}">{{ item.short }}</span>
+        {% else %}
+        <a class="langs__item" href="{{ item.url }}" hreflang="{{ item.code }}" lang="{{ item.code }}" title="{{ item.name }}">{{ item.short }}</a>
+        {% endif %}
+        {% endfor %}
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="{{ ui.theme }}" title="{{ ui.theme }}">{{ icon("theme") }}</button>
+    </div>
+  </div>
+</header>

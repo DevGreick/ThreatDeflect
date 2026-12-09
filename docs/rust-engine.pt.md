@@ -1,6 +1,6 @@
 # Rust Engine
 
-O ThreatDeflect possui um hybrid engine em Rust compilado via **Maturin/PyO3** que oferece performance nativa para as operacoes mais pesadas da analise.
+O ThreatDeflect possui um hybrid engine em Rust compilado via **Maturin/PyO3** que oferece performance nativa para as operações mais pesadas da analise.
 
 O engine e publicado como crate independente no crates.io: [**threatdeflect-core**](https://crates.io/crates/threatdeflect-core)
 
@@ -8,15 +8,15 @@ O engine e publicado como crate independente no crates.io: [**threatdeflect-core
 
 ## O que o Rust engine acelera
 
-| Funcao | Descricao |
+| Função | Descrição |
 |--------|-----------|
-| Deteccao de segredos | Compila e executa todas as regras regex do rules.yaml |
-| Calculo de entropia | Identifica strings de alta entropia (possiveis segredos) |
-| Confidence scoring | Ajusta confianca por entropia, contexto de arquivo e placeholders |
-| Analise de contexto | Valida se comandos suspeitos estao em contexto seguro (comentarios, docs) |
-| Deteccao de Base64 | Encontra IOCs ofuscados em Base64 |
-| Extracao de URLs | Identifica URLs diretas em codigo-fonte |
-| Paste Service C2 | Detecta URLs de servicos de paste usados como C2/staging |
+| Detecção de segredos | Compila e executa todas as regras regex do rules.yaml |
+| Cálculo de entropia | Identifica strings de alta entropia (possíveis segredos) |
+| Confidence scoring | Ajusta confiança por entropia, contexto de arquivo e placeholders |
+| Analise de contexto | Valida se comandos suspeitos estão em contexto seguro (comentários, docs) |
+| Detecção de Base64 | Encontra IOCs ofuscados em Base64 |
+| Extração de URLs | Identifica URLs diretas em código-fonte |
+| Paste Service C2 | Detecta URLs de serviços de paste usados como C2/staging |
 
 ---
 
@@ -63,13 +63,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Documentacao completa da crate: [docs.rs/threatdeflect-core](https://docs.rs/threatdeflect-core)
+Documentação completa da crate: [docs.rs/threatdeflect-core](https://docs.rs/threatdeflect-core)
 
 ---
 
-## Fallback automatico
+## Fallback automático
 
-O Rust engine e **opcional** no contexto Python. Se o modulo `threatdeflect_rs` nao estiver compilado, o ThreatDeflect usa automaticamente a implementacao em Python puro. Todas as funcionalidades permanecem disponiveis, apenas com menor performance em analises grandes.
+O Rust engine e **opcional** no contexto Python. Se o módulo `threatdeflect_rs` não estiver compilado, o ThreatDeflect usa automaticamente a implementação em Python puro. Todas as funcionalidades permanecem disponíveis, apenas com menor performance em análises grandes.
 
 ---
 
@@ -81,19 +81,19 @@ O Rust engine e **opcional** no contexto Python. Se o modulo `threatdeflect_rs` 
 - Maturin (`uv tool install maturin`)
 - Python 3.11+ em um ambiente virtual
 
-### Compilacao
+### Compilação
 
 ```bash
 source .venv/bin/activate
 maturin develop --release
 ```
 
-O comando `maturin develop --release` compila o modulo Rust e instala diretamente no ambiente virtual ativo.
+O comando `maturin develop --release` compila o módulo Rust e instala diretamente no ambiente virtual ativo.
 
-!!! warning "Ambiente virtual obrigatorio"
-    O `maturin develop` exige um virtualenv ativo. Nao funciona com Python do sistema.
+!!! warning "Ambiente virtual obrigatório"
+    O `maturin develop` exige um virtualenv ativo. Não funciona com Python do sistema.
 
-### Verificando a instalacao
+### Verificando a instalação
 
 ```python
 python -c "import threatdeflect_rs; print('Rust engine available')"
@@ -118,13 +118,13 @@ rust_core/                   Wrapper PyO3 (~50 linhas)
     lib.rs                   Converte tipos Rust -> PyDict/PyList
 ```
 
-A classe `RustAnalyzer` e exposta para Python via PyO3 e disponibiliza o metodo principal `process_file_content()` que recebe o conteudo de um arquivo e retorna todos os achados (segredos, comandos suspeitos, IOCs, etc.).
+A classe `RustAnalyzer` e exposta para Python via PyO3 e disponibiliza o método principal `process_file_content()` que recebe o conteúdo de um arquivo e retorna todos os achados (segredos, comandos suspeitos, IOCs, etc.).
 
 ---
 
-## Seguranca de memoria
+## Segurança de memória
 
-| Recurso | Implementacao |
+| Recurso | Implementação |
 |---------|---------------|
 | Limpeza de secrets | `zeroize` no `Drop` de `Finding` e `Ioc` |
 | Parsing seguro | `serde(deny_unknown_fields)` em todos os tipos |
@@ -133,14 +133,14 @@ A classe `RustAnalyzer` e exposta para Python via PyO3 e disponibiliza o metodo 
 
 ---
 
-## Dependencias Rust
+## Dependências Rust
 
-| Crate | Versao | Uso |
+| Crate | Versão | Uso |
 |-------|--------|-----|
-| `regex` | 1.11 | Compilacao e execucao de patterns |
-| `base64` | 0.22 | Decodificacao de payloads Base64 |
-| `url` | 2.5 | Parsing e validacao de URLs |
+| `regex` | 1.11 | Compilação e execução de patterns |
+| `base64` | 0.22 | Decodificação de payloads Base64 |
+| `url` | 2.5 | Parsing e validação de URLs |
 | `serde` | 1.0 | Serializacao/desserializacao (JSON, YAML, etc.) |
 | `thiserror` | 2 | Erros tipados |
-| `zeroize` | 1.8 | Limpeza segura de memoria sensivel |
+| `zeroize` | 1.8 | Limpeza segura de memória sensivel |
 | `pyo3` | 0.28 | Bridge Python/Rust (apenas no wrapper) |

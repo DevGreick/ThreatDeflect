@@ -62,18 +62,34 @@ Download the binary from the [Releases](https://github.com/DevGreick/ThreatDefle
 ```bash
 chmod +x ThreatDeflect-GUI-Linux
 ./ThreatDeflect-GUI-Linux
-# optional: move to PATH
-sudo mv ThreatDeflect-GUI-Linux /usr/local/bin/threatdeflect
+```
+
+To use the CLI from any folder, put its binary on your PATH:
+
+```bash
+chmod +x ThreatDeflect-CLI-Linux
+sudo mv ThreatDeflect-CLI-Linux /usr/local/bin/threatdeflect
 ```
 
 **macOS:**
 
 ```bash
+chmod +x ThreatDeflect-GUI-macOS
 xattr -cr ThreatDeflect-GUI-macOS
 ./ThreatDeflect-GUI-macOS
 ```
 
-### Option 2 — From source (Python 3.11+)
+### Option 2 — Direct install (Python 3.11+ and Rust)
+
+Installs the CLI and the GUI as an isolated tool, without cloning the repository:
+
+```bash
+uv tool install git+https://github.com/DevGreick/ThreatDeflect
+```
+
+With pipx, the command is `pipx install git+https://github.com/DevGreick/ThreatDeflect`. The Rust engine is compiled during installation, so you need [Rust](https://rustup.rs) installed. After that, `threatdeflect` and `threatdeflect-gui` are available in your terminal.
+
+### Option 3 — From source (Python 3.11+ and Rust)
 
 **With uv (recommended):**
 
@@ -91,10 +107,12 @@ uv run threatdeflect-gui
 git clone https://github.com/DevGreick/ThreatDeflect.git
 cd ThreatDeflect
 python3 -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements.txt
 pip install -e .
 ```
+
+On Windows, activate the environment with `.venv\Scripts\activate`.
 
 For advanced topics (Rust engine, custom rules, Ollama), see the **[full documentation](https://devgreick.github.io/ThreatDeflect/)**.
 
@@ -130,17 +148,12 @@ Keys are stored in the OS keyring (Windows Credential Locker, macOS Keychain, Li
 
 ### Analyze IPs and URLs (IOCs)
 
+A single target, several targets, a list from a file (one target per line), and the same list with a local AI summary:
+
 ```bash
-# single target
 threatdeflect ioc 8.8.8.8
-
-# multiple targets
 threatdeflect ioc 8.8.8.8 1.1.1.1 https://suspicious-domain.com
-
-# from file (one target per line)
 threatdeflect ioc -f targets.txt -o report.xlsx
-
-# with local AI summary
 threatdeflect ioc -f targets.txt --ai llama3
 ```
 
@@ -163,6 +176,29 @@ threatdeflect repo ~/projects/api --paranoid
 ```
 
 > `--fail-on` exits with code 2 when a finding at or above the given severity exists, ready to gate CI. `--sarif` writes a file for GitHub code scanning. `--paranoid` also reports medium-confidence findings.
+
+### In CI (GitHub Actions)
+
+```yaml
+name: ThreatDeflect
+on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install git+https://github.com/DevGreick/ThreatDeflect
+      - run: threatdeflect repo . --fail-on high --sarif threatdeflect.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: threatdeflect.sarif
+```
+
+Scanning a local folder needs no API key. Findings show up in the repository's **Security** tab. On private repositories, SARIF upload requires GitHub Code Security.
 
 ### View current settings
 

@@ -1,13 +1,13 @@
 # IA Local (Ollama)
 
-O ThreatDeflect integra com o [Ollama](https://ollama.com) para gerar resumos executivos e analises de risco usando modelos de IA rodando localmente na sua maquina.
+O ThreatDeflect integra com o [Ollama](https://ollama.com) para gerar resumos executivos e análises de risco usando modelos de IA rodando localmente na sua máquina.
 
 !!! tip "Privacidade total"
-    Nenhum dado e enviado para servicos de nuvem. Tudo roda na sua maquina.
+    Nenhum dado e enviado para serviços de nuvem. Tudo roda na sua máquina.
 
 ---
 
-## Instalacao do Ollama
+## Instalação do Ollama
 
 === "Windows"
 
@@ -25,7 +25,7 @@ O ThreatDeflect integra com o [Ollama](https://ollama.com) para gerar resumos ex
     curl -fsSL https://ollama.com/install.sh | sh
     ```
 
-### Verificando a instalacao
+### Verificando a instalação
 
 ```bash
 ollama --version
@@ -43,9 +43,9 @@ ollama pull llama3
 
 | Modelo | Tamanho | Uso recomendado |
 |--------|---------|-----------------|
-| `llama3:8b` | ~4.7 GB | Uso geral, boa relacao velocidade/qualidade |
+| `llama3:8b` | ~4.7 GB | Uso geral, boa relação velocidade/qualidade |
 | `gpt-oss:20b` | ~12 GB | Resumos mais detalhados, requer mais RAM |
-| `mistral` | ~4.1 GB | Rapido, bom para maquinas com menos recursos |
+| `mistral` | ~4.1 GB | Rápido, bom para máquinas com menos recursos |
 | `llama3:70b` | ~40 GB | Melhor qualidade, requer GPU potente |
 
 ---
@@ -65,21 +65,21 @@ threatdeflect repo https://github.com/org/repo --ai gpt-oss:20b
 threatdeflect file suspicious.exe --ai mistral
 ```
 
-O resumo e incluido automaticamente no relatorio Excel gerado.
+O resumo e incluído automaticamente no relatório Excel gerado.
 
 ---
 
 ## Usando na GUI
 
-1. Realize uma analise (IOC, Repositorio ou Arquivo)
+1. Realize uma analise (IOC, Repositório ou Arquivo)
 2. Selecione o modelo na lista **Modelo IA** na parte inferior
 3. Clique em **Gerar Resumo em Texto** ou **Gerar Resumo em PDF**
 
 ---
 
-## Configuracao do endpoint
+## Configuração do endpoint
 
-Por padrao, o Ollama roda em `http://localhost:11434/api/generate`.
+Por padrão, o Ollama roda em `http://localhost:11434/api/generate`.
 
 Para alterar:
 
@@ -91,16 +91,16 @@ Para alterar:
 
 === "GUI"
 
-    1. Abra **Configuracoes**
+    1. Abra **Configurações**
     2. Va na aba **Ollama**
     3. Altere o endpoint
-    4. Clique em **Testar Conexao** para verificar
+    4. Clique em **Testar Conexão** para verificar
 
 ---
 
-## Solucao de problemas
+## Solução de problemas
 
-### "A IA nao retornou uma resposta"
+### "A IA não retornou uma resposta"
 
 Verifique se o modelo esta respondendo:
 
@@ -115,13 +115,13 @@ ollama rm llama3:8b
 ollama pull llama3:8b
 ```
 
-### Ollama nao esta rodando
+### Ollama não esta rodando
 
 ```bash
 ollama serve
 ```
 
-Ou inicie o servico:
+Ou inicie o serviço:
 
 ```bash
 sudo systemctl start ollama

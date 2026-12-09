@@ -5,6 +5,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QPushButton
 
+from threatdeflect.ui.translations import T
 from threatdeflect.ui.main_gui import VtotalscanGUI, SettingsDialog
 
 pytest_plugins = ["pytest-qt"]
@@ -101,7 +102,7 @@ def test_clear_cache_button_flow(mock_question, mock_information, mock_critical,
     
     clear_cache_button = None
     for child in dialog.findChildren(QPushButton):
-        if "Limpar Cache" in child.text():
+        if child.text() == T("clear_cache_button"):
             clear_cache_button = child
             break
     
@@ -221,4 +222,60 @@ def test_download_rejects_mismatched_or_missing_digest(monkeypatch):
     assert not ok and path == ""
     ok, path, _ = _run_download(monkeypatch, payload, None)
     assert not ok and path == ""
+
+
+def _release(tag: str = "v99.0.0") -> dict:
+    return {
+        "tag_name": tag,
+        "name": tag,
+        "body": "",
+        "html_url": f"https://github.com/DevGreick/ThreatDeflect/releases/tag/{tag}",
+        "assets": [{
+            "name": "ThreatDeflect-GUI-Linux",
+            "browser_download_url": "https://github.com/DevGreick/ThreatDeflect/releases/download/v99.0.0/ThreatDeflect-GUI-Linux",
+            "digest": "sha256:" + "a" * 64,
+        }],
+    }
+
+
+def test_release_page_url_only_trusts_project_pages():
+    from threatdeflect.ui.main_gui import RELEASES_URL, release_page_url
+    good = "https://github.com/DevGreick/ThreatDeflect/releases/tag/v99.0.0"
+    assert release_page_url({"html_url": good}) == good
+    assert release_page_url({"html_url": "https://evil.example/DevGreick/ThreatDeflect/"}) == RELEASES_URL
+    assert release_page_url({"html_url": "http://github.com/DevGreick/ThreatDeflect/releases"}) == RELEASES_URL
+    assert release_page_url({}) == RELEASES_URL
+
+
+def test_update_from_source_opens_release_page(qtbot, app, monkeypatch):
+    import sys
+    from threatdeflect.ui import main_gui
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    opened = []
+    monkeypatch.setattr(main_gui, "QDesktopServices", type("FakeServices", (), {"openUrl": staticmethod(lambda url: opened.append(url.toString()))}))
+    worker = MagicMock()
+    monkeypatch.setattr(main_gui, "DownloadWorker", worker)
+    app.on_release_info_fetched(_release())
+    assert app.btn_update_now.text() == main_gui.T("update_open_release_button")
+    qtbot.mouseClick(app.btn_update_now, Qt.LeftButton)
+    assert opened == ["https://github.com/DevGreick/ThreatDeflect/releases/tag/v99.0.0"]
+    app.start_update_process()
+    worker.assert_not_called()
+
+
+def test_update_in_frozen_build_downloads_with_digest(qtbot, app, monkeypatch):
+    import sys
+    from threatdeflect.ui import main_gui
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    worker = MagicMock()
+    monkeypatch.setattr(main_gui, "DownloadWorker", worker)
+    release = _release()
+    app.on_release_info_fetched(release)
+    assert app.btn_update_now.isEnabled()
+    qtbot.mouseClick(app.btn_update_now, Qt.LeftButton)
+    asset = release["assets"][0]
+    worker.assert_called_once_with(asset["browser_download_url"], asset["name"], asset["digest"])
+    app.download_progress.close()
 

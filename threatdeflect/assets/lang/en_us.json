@@ -188,5 +188,16 @@
     "cli_repo_option_sarif_help": "Also write findings as SARIF 2.1.0 to this path (GitHub code scanning, GitLab, IDEs).",
     "cli_sarif_saved_to": "SARIF saved to:",
     "cli_sarif_write_failed": "Could not write SARIF: {error}",
-    "cli_repo_example5_desc": "Export findings as SARIF for GitHub code scanning"
+    "cli_repo_example5_desc": "Export findings as SARIF for GitHub code scanning",
+    "update_open_release_button": "Open on GitHub",
+    "clear_cache_button": "Clear Analysis Cache",
+    "tooltip_clear_cache": "Removes all saved repository analysis results to force a full rescan.",
+    "maintenance_actions_label": "Maintenance:",
+    "test_connection_button": "Test Connection",
+    "update_available_title": "Version {version} available",
+    "update_current_version": "You are running version {version}.",
+    "update_now_button": "Update now",
+    "update_asset_missing": "No executable found for {platform}",
+    "update_up_to_date": "ThreatDeflect is up to date",
+    "release_notes_title": "Release Notes"
 }

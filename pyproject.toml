@@ -23,6 +23,7 @@ dependencies = [
 [tool.maturin]
 python-source = "."
 module-name = "threatdeflect_rs"
+python-packages = ["threatdeflect"]
 manifest-path = "rust_core/Cargo.toml"
 features = ["pyo3/extension-module"]
 

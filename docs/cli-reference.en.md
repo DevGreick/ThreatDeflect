@@ -1,6 +1,6 @@
 # CLI Reference
 
-## General usage
+## General Usage
 
 ```bash
 threatdeflect [COMMAND] [OPTIONS]
@@ -10,7 +10,7 @@ To see help for any command:
 
 ```bash
 threatdeflect --help
-threatdeflect ioc --help
+threatdeflect repo --help
 threatdeflect config --help
 ```
 
@@ -19,15 +19,15 @@ threatdeflect config --help
 The CLI supports Portuguese (BR) and English (US). To switch:
 
 ```bash
-threatdeflect config set-lang pt_br   # Portugues
-threatdeflect config set-lang en_us   # Ingles
+threatdeflect config set-lang pt_br
+threatdeflect config set-lang en_us
 ```
 
 ---
 
 ## `threatdeflect ioc`
 
-IOC analysis (IPs, URLs, domains).
+IOC analysis (IPs, URLs, and domains).
 
 ```bash
 threatdeflect ioc [TARGETS...] [OPTIONS]
@@ -36,28 +36,25 @@ threatdeflect ioc [TARGETS...] [OPTIONS]
 | Argument / Option | Description |
 |-------------------|-------------|
 | `TARGETS` | One or more IPs, URLs, or domains separated by spaces |
-| `--file`, `-f` | Path to a file containing targets (one per line) |
-| `--output`, `-o` | Output report path (default: `Analise_IOCs.xlsx`) |
-| `--ai` | Ollama model for generating a summary (e.g., `llama3`, `gpt-oss:20b`) |
+| `--file`, `-f` | File with targets, one per line. Can be combined with inline targets |
+| `--output`, `-o` | Report path (default: `Analise_IOCs.xlsx`) |
+| `--ai` | Ollama model for the summary (e.g., `llama3`, `gpt-oss:20b`) |
 
 ### Examples
 
+A single target, several targets with an AI summary, and targets read from a file:
+
 ```bash
-# Simple analysis
 threatdeflect ioc 8.8.8.8
-
-# Multiple targets with AI summary
 threatdeflect ioc 8.8.8.8 1.1.1.1 https://evil.com --ai gpt-oss:20b
-
-# From a file
-threatdeflect ioc -f targets.txt -o relatorio.xlsx
+threatdeflect ioc -f targets.txt -o report.xlsx
 ```
 
 ---
 
 ## `threatdeflect file`
 
-File analysis by SHA256 hash. The hash is computed locally and looked up on VirusTotal and MalwareBazaar. **No files are uploaded.**
+File analysis by SHA256 hash. The hash is calculated locally and looked up on VirusTotal and MalwareBazaar. **No files are uploaded.**
 
 ```bash
 threatdeflect file FILE [FILE...] [OPTIONS]
@@ -67,7 +64,7 @@ threatdeflect file FILE [FILE...] [OPTIONS]
 |-------------------|-------------|
 | `FILE` | One or more local file paths |
 | `--output`, `-o` | Report path (default: `Analise_Arquivos.xlsx`) |
-| `--ai` | Ollama model for generating a summary |
+| `--ai` | Ollama model for the summary |
 
 ### Examples
 
@@ -80,59 +77,120 @@ threatdeflect file malware.dll trojan.pdf --ai llama3 -o audit.xlsx
 
 ## `threatdeflect repo`
 
-GitHub and GitLab repository analysis. Detects exposed secrets, vulnerable dependencies, IOCs, and suspicious patterns via API, without cloning.
+Scans GitHub and GitLab repositories or local folders. Detects exposed secrets, vulnerable dependencies, IOCs, and suspicious patterns. Remote repositories are read through the API, without cloning.
 
 ```bash
-threatdeflect repo URL [URL...] [OPTIONS]
+threatdeflect repo TARGET [TARGET...] [OPTIONS]
 ```
 
 | Argument / Option | Description |
 |-------------------|-------------|
-| `URL` | One or more GitHub or GitLab repository URLs |
+| `TARGET` | A GitHub or GitLab repository URL, or a local folder path |
 | `--output`, `-o` | Report path (default: `Analise_Repositorios.xlsx`) |
-| `--ai` | Ollama model for generating a summary |
+| `--ai` | Ollama model for the summary |
+| `--paranoid`, `-p` | Also report medium-confidence items as findings |
+| `--fail-on` | Exit with code 2 when a finding at or above this severity exists: `critical`, `high`, `medium`, `low`, or `none` (default) |
+| `--sarif` | Also write findings as SARIF 2.1.0 to this path |
+
+### Finding Confidence
+
+Every finding gets a confidence score from 0 to 1, based on its context: test or example files, placeholder-looking values, entropy, and variable names.
+
+| Score | Outcome |
+|-------|---------|
+| 0.60 or higher | Reported: goes into the report, the SARIF file, and `--fail-on` |
+| 0.30 to 0.60 | Kept for review, on a separate sheet of the report |
+| Below 0.30 | Discarded |
+
+`--paranoid` promotes the review band to findings. Use it for one-off audits, such as a suspected leak or an old repository. In everyday CI it only adds noise.
 
 ### Examples
+
+One repository, two repositories with an AI summary, a local folder in paranoid mode, and a CI scan with SARIF output:
 
 ```bash
 threatdeflect repo https://github.com/org/repo
 threatdeflect repo https://github.com/org/repo1 https://gitlab.com/org/repo2 --ai mistral
+threatdeflect repo ~/projects/api --paranoid
+threatdeflect repo . --fail-on high --sarif threatdeflect.sarif
 ```
+
+### CI Usage
+
+With `--fail-on`, the command exits with code 2 when it finds something at or above the chosen severity, which is enough to fail the pipeline. The file written by `--sarif` can be uploaded to GitHub code scanning, and the findings show up in the repository's **Security** tab.
+
+```yaml
+name: ThreatDeflect
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install git+https://github.com/DevGreick/ThreatDeflect
+      - run: threatdeflect repo . --fail-on high --sarif threatdeflect.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: threatdeflect.sarif
+```
+
+Scanning a local folder needs no API key. Installing with `pipx` compiles the Rust engine, and GitHub runners already ship with Rust. On private repositories, SARIF uploads require GitHub Code Security.
 
 ---
 
 ## `threatdeflect config`
 
-Configuration management.
+Settings management.
 
 | Subcommand | Description | Example |
 |------------|-------------|---------|
 | `config set SERVICE KEY` | Sets an API key | `config set virustotal YOUR_KEY` |
 | `config set-ollama URL` | Sets the Ollama endpoint | `config set-ollama http://localhost:11434/api/generate` |
-| `config set-log-path PATH` | Sets the log path | `config set-log-path /var/log/td.log` |
+| `config set-log-path PATH` | Sets the log file path | `config set-log-path /var/log/td.log` |
 | `config set-lang LANG` | Sets the language | `config set-lang en_us` |
-| `config show` | Displays all configurations | `config show` |
+| `config show` | Shows settings, API key status, and Ollama models | `config show` |
 
-### Available services
+### Available Services
 
-`virustotal` . `abuseipdb` . `urlhaus` . `shodan` . `malwarebazaar` . `github` . `gitlab`
+`virustotal` · `abuseipdb` · `urlhaus` · `shodan` · `malwarebazaar` · `github` · `gitlab`
 
-### Initial configuration example
+### Initial Setup Example
 
 ```bash
-threatdeflect config set virustotal SUA_CHAVE_VT
-threatdeflect config set abuseipdb SUA_CHAVE_ABUSE
-threatdeflect config set github SEU_TOKEN_GH
-threatdeflect config set-lang pt_br
+threatdeflect config set virustotal YOUR_VT_KEY
+threatdeflect config set abuseipdb YOUR_ABUSE_KEY
+threatdeflect config set github YOUR_GH_TOKEN
+threatdeflect config set-lang en_us
 threatdeflect config show
 ```
 
 !!! info "Security"
     Keys are stored in the operating system's keyring, not in text files.
 
+### Environment Variables
+
+Every key can also come from an environment variable, which takes priority over the keyring. This is the recommended path for CI and containers.
+
+| Service | Variable |
+|---------|----------|
+| VirusTotal | `THREATDEFLECT_VIRUSTOTAL_API_KEY` |
+| AbuseIPDB | `THREATDEFLECT_ABUSEIPDB_API_KEY` |
+| URLHaus | `THREATDEFLECT_URLHAUS_API_KEY` |
+| Shodan | `THREATDEFLECT_SHODAN_API_KEY` |
+| MalwareBazaar | `THREATDEFLECT_MALWAREBAZAAR_API_KEY` |
+| GitHub | `THREATDEFLECT_GITHUB_API_KEY` |
+| GitLab | `THREATDEFLECT_GITLAB_API_KEY` |
+
 ---
 
-## Platform examples
+## Platform Examples
 
 === "Linux / macOS"
 
@@ -140,6 +198,7 @@ threatdeflect config show
     threatdeflect ioc 8.8.8.8 --ai llama3
     threatdeflect file ~/Downloads/suspicious.bin
     threatdeflect repo https://github.com/org/repo -o audit.xlsx
+    threatdeflect repo ~/projects/api --fail-on high
     ```
 
 === "Windows (PowerShell)"
@@ -148,4 +207,5 @@ threatdeflect config show
     threatdeflect ioc 8.8.8.8 --ai gpt-oss:20b
     threatdeflect file C:\Users\User\Downloads\suspicious.exe
     threatdeflect repo https://github.com/org/repo -o C:\Users\User\Desktop\report.xlsx
+    threatdeflect repo C:\Projects\api --fail-on high
     ```

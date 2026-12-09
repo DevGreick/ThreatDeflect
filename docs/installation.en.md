@@ -1,6 +1,6 @@
 # Installation
 
-## Executables (Recommended)
+## Executables (recommended)
 
 Download the executable for your system from the [Releases](https://github.com/DevGreick/ThreatDeflect/releases) page. No Python installation required.
 
@@ -8,30 +8,30 @@ Download the executable for your system from the [Releases](https://github.com/D
 |--------|------|------------|
 | Windows | `ThreatDeflect-GUI-Windows.exe` | Double-click |
 | Linux   | `ThreatDeflect-CLI-Linux` | `chmod +x` and run |
-| macOS   | `ThreatDeflect-CLI-macOS` | See instructions below |
+| macOS   | `ThreatDeflect-CLI-macOS` | See the instructions below |
 
 ### Windows
 
-**GUI:** Download the `.exe` and double-click to run.
+**GUI:** download the `.exe` and double-click it.
 
-**CLI:** To use the CLI in a terminal (CMD or PowerShell):
+**CLI:** to use it in the terminal (CMD or PowerShell):
 
 1. Create a folder, for example `C:\Tools\`
-2. Move `ThreatDeflect-CLI-Windows.exe` to that folder
-3. Add it to the system PATH:
+2. Move `ThreatDeflect-CLI-Windows.exe` into that folder
+3. Add the folder to the system PATH:
     - Open **Settings > System > About > Advanced system settings**
     - Click **Environment Variables**
     - Under **System variables**, select `Path` and click **Edit**
     - Click **New** and add `C:\Tools\`
-    - Click **OK** on everything
-4. Open a new terminal and test:
+    - Click **OK** on every window
+4. Open a new terminal and test it:
 
 ```powershell
 ThreatDeflect-CLI-Windows.exe --help
 ```
 
 !!! tip "Quick alternative"
-    If you don't want to add it to PATH, navigate to the executable's folder and run it directly:
+    If you don't want to change the PATH, go to the executable's folder and run it directly:
     ```powershell
     cd C:\Users\YourUser\Downloads
     .\ThreatDeflect-CLI-Windows.exe --help
@@ -39,14 +39,14 @@ ThreatDeflect-CLI-Windows.exe --help
 
 ### Linux
 
-**GUI:** Download, set permissions, and run:
+**GUI:** download, make it executable, and run:
 
 ```bash
 chmod +x ThreatDeflect-GUI-Linux
 ./ThreatDeflect-GUI-Linux
 ```
 
-**CLI:** To use it from anywhere in the terminal:
+**CLI:** to use it from anywhere in the terminal:
 
 1. Move the executable to a folder in your PATH:
 
@@ -55,40 +55,40 @@ sudo mv ThreatDeflect-CLI-Linux /usr/local/bin/threatdeflect
 sudo chmod +x /usr/local/bin/threatdeflect
 ```
 
-2. Test:
+2. Test it:
 
 ```bash
 threatdeflect --help
 ```
 
-!!! tip "Alternative without sudo"
-    If you prefer to install only for your user:
+!!! tip "Without sudo"
+    To install it for your user only:
     ```bash
     mkdir -p ~/.local/bin
     mv ThreatDeflect-CLI-Linux ~/.local/bin/threatdeflect
     chmod +x ~/.local/bin/threatdeflect
     ```
-    Make sure `~/.local/bin` is in your PATH (add `export PATH="$HOME/.local/bin:$PATH"` to your `.bashrc` or `.zshrc`).
+    Make sure `~/.local/bin` is in your PATH. If it isn't, add `export PATH="$HOME/.local/bin:$PATH"` to your `.bashrc` or `.zshrc`.
 
 ### macOS
 
-macOS blocks binaries from external sources. First remove the quarantine flag:
+macOS blocks binaries downloaded from the internet. First, remove the block:
 
 ```bash
 chmod +x ThreatDeflect-GUI-macOS ThreatDeflect-CLI-macOS
 xattr -cr ThreatDeflect-GUI-macOS ThreatDeflect-CLI-macOS
 ```
 
-**GUI:** Run from the terminal:
+**GUI:** run it from the terminal:
 
 ```bash
 ./ThreatDeflect-GUI-macOS
 ```
 
 !!! warning "Finder"
-    Finder does not execute binaries without a `.app` extension. Always use the terminal.
+    Finder does not run binaries without the `.app` extension. Always use the terminal.
 
-**CLI:** To use it from anywhere in the terminal:
+**CLI:** to use it from anywhere in the terminal:
 
 1. Move the executable to a folder in your PATH:
 
@@ -97,19 +97,39 @@ sudo mv ThreatDeflect-CLI-macOS /usr/local/bin/threatdeflect
 sudo chmod +x /usr/local/bin/threatdeflect
 ```
 
-2. Test:
+2. Test it:
 
 ```bash
 threatdeflect --help
 ```
 
-!!! tip "Alternative without sudo"
+!!! tip "Without sudo"
     ```bash
     mkdir -p ~/.local/bin
     mv ThreatDeflect-CLI-macOS ~/.local/bin/threatdeflect
     chmod +x ~/.local/bin/threatdeflect
     ```
-    Add `export PATH="$HOME/.local/bin:$PATH"` to your `.zshrc` if needed.
+    If needed, add `export PATH="$HOME/.local/bin:$PATH"` to your `.zshrc`.
+
+---
+
+## Direct Install from GitHub
+
+Installs the CLI and the GUI as an isolated tool, without cloning the repository. The Rust engine is compiled during installation, so you need [Rust](https://rustup.rs) installed.
+
+=== "uv"
+
+    ```bash
+    uv tool install git+https://github.com/DevGreick/ThreatDeflect
+    ```
+
+=== "pipx"
+
+    ```bash
+    pipx install git+https://github.com/DevGreick/ThreatDeflect
+    ```
+
+After that, `threatdeflect` and `threatdeflect-gui` are available in the terminal.
 
 ---
 
@@ -118,10 +138,9 @@ threatdeflect --help
 ### Requirements
 
 | Mode | Requirements |
-|------|-------------|
+|------|--------------|
 | **Executable (Release)** | None |
-| **Source code** | Python 3.11+, Git |
-| **Rust engine (optional)** | Rust toolchain, Maturin |
+| **Source code or direct install** | Python 3.11+, Git, and the Rust toolchain |
 | **Local AI (optional)** | Ollama installed and running |
 
 ### With `uv` (recommended)
@@ -129,27 +148,38 @@ threatdeflect --help
 ```bash
 git clone https://github.com/DevGreick/ThreatDeflect.git
 cd ThreatDeflect
-
 uv sync
-uv run threatdeflect --help       # CLI
-uv run threatdeflect-gui          # GUI
+uv run threatdeflect --help
+uv run threatdeflect-gui
 ```
 
 ### With `pip`
 
-```bash
-git clone https://github.com/DevGreick/ThreatDeflect.git
-cd ThreatDeflect
+=== "Linux / macOS"
 
-python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+    ```bash
+    git clone https://github.com/DevGreick/ThreatDeflect.git
+    cd ThreatDeflect
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+    pip install -e .
+    threatdeflect --help
+    ```
 
-pip install -r requirements.txt
-pip install -e .
+=== "Windows (PowerShell)"
 
-threatdeflect --help               # CLI
-threatdeflect-gui                  # GUI
-```
+    ```powershell
+    git clone https://github.com/DevGreick/ThreatDeflect.git
+    cd ThreatDeflect
+    python -m venv .venv
+    .venv\Scripts\activate
+    pip install -r requirements.txt
+    pip install -e .
+    threatdeflect --help
+    ```
+
+The GUI opens with `threatdeflect-gui`.
 
 ---
 
@@ -166,6 +196,6 @@ After installing, configure at least the **VirusTotal** key:
 
 === "GUI"
 
-    Open the **Settings** tab and paste your key in the VirusTotal field.
+    The welcome screen asks for the key on first launch. After that, it lives in **Settings**, on the **API Keys** tab.
 
-See the [API Guide](api-configuration.md) for instructions on obtaining your keys.
+See the [API Guide](api-configuration.md) to get your keys.

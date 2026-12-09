@@ -16,8 +16,8 @@ from typing import Optional, Dict, Any, List
 from urllib.parse import urlparse
 
 import requests
-from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QPlainTextEdit, QLabel, QTabWidget, QComboBox,
@@ -68,6 +68,19 @@ def setup_logging() -> None:
 
 
 SHA256_DIGEST_PATTERN = re.compile(r"sha256:([0-9a-f]{64})")
+RELEASES_URL = "https://github.com/DevGreick/ThreatDeflect/releases"
+
+
+def release_page_url(release_info: Dict[str, Any]) -> str:
+    candidate = str(release_info.get("html_url") or "")
+    parsed = urlparse(candidate)
+    if parsed.scheme == "https" and parsed.hostname == "github.com" and parsed.path.startswith("/DevGreick/ThreatDeflect/"):
+        return candidate
+    return RELEASES_URL
+
+
+def is_frozen_build() -> bool:
+    return bool(getattr(sys, "frozen", False))
 
 
 def expected_sha256(digest: Optional[str]) -> Optional[str]:
@@ -351,12 +364,12 @@ class SettingsDialog(QDialog):
         
         layout.addRow(QWidget()) 
 
-        btn_clear_cache = QPushButton("Limpar Cache de Análise")
+        btn_clear_cache = QPushButton(T("clear_cache_button"))
         btn_clear_cache.setProperty("variant", "danger")
-        btn_clear_cache.setToolTip("Remove todos os resultados salvos de análises de repositórios para forçar uma nova análise completa.")
+        btn_clear_cache.setToolTip(T("tooltip_clear_cache"))
         btn_clear_cache.clicked.connect(self._prompt_and_clear_cache)
         
-        layout.addRow(QLabel("Ações de Manutenção:"), btn_clear_cache)
+        layout.addRow(QLabel(T("maintenance_actions_label")), btn_clear_cache)
         
         return general_tab
 
@@ -429,7 +442,7 @@ class SettingsDialog(QDialog):
         layout = QFormLayout(tab_widget)
         layout.setContentsMargins(15, 15, 15, 15)
         ollama_layout = QHBoxLayout()
-        test_btn = QPushButton("Testar Conexão")
+        test_btn = QPushButton(T("test_connection_button"))
         test_btn.clicked.connect(self.test_ollama_connection)
         ollama_layout.addWidget(self.ollama_endpoint_entry)
         ollama_layout.addWidget(test_btn)
@@ -899,13 +912,17 @@ class VtotalscanGUI(QMainWindow):
             self.update_notification_widget.setObjectName("card")
             self.update_notification_widget.setProperty("tone", "accent")
             layout = QVBoxLayout(self.update_notification_widget)
-            title = QLabel(f"Nova versão {latest_version_str} disponível")
+            title = QLabel(T("update_available_title", version=latest_version_str))
             title.setObjectName("cardTitle"); title.setFont(display_font(12, spacing=2.5)); title.setAlignment(Qt.AlignCenter)
-            subtitle = QLabel(f"Sua versão atual é a {__version__}."); subtitle.setObjectName("mutedNote"); subtitle.setAlignment(Qt.AlignCenter)
-            self.btn_update_now = self._primary_button("Atualizar agora")
-            if not self.update_info["url"]:
+            subtitle = QLabel(T("update_current_version", version=__version__)); subtitle.setObjectName("mutedNote"); subtitle.setAlignment(Qt.AlignCenter)
+            self.btn_update_now = self._primary_button(T("update_now_button"))
+            if not is_frozen_build():
+                release_url = release_page_url(release_info)
+                self.btn_update_now.setText(T("update_open_release_button"))
+                self.btn_update_now.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(release_url)))
+            elif not self.update_info["url"]:
                 platform_name = "Windows" if sys.platform == "win32" else "macOS" if sys.platform == "darwin" else "Linux"
-                self.btn_update_now.setText(f"Executável para {platform_name} não encontrado")
+                self.btn_update_now.setText(T("update_asset_missing", platform=platform_name))
                 self.btn_update_now.setEnabled(False)
             else:
                 self.btn_update_now.clicked.connect(self.start_update_process)
@@ -916,7 +933,7 @@ class VtotalscanGUI(QMainWindow):
             self.update_notification_widget.setObjectName("card")
             self.update_notification_widget.setProperty("tone", "ok")
             layout = QHBoxLayout(self.update_notification_widget)
-            label = QLabel("Seu ThreatDeflect está atualizado")
+            label = QLabel(T("update_up_to_date"))
             label.setObjectName("cardOk"); label.setFont(label_font(9)); label.setAlignment(Qt.AlignCenter)
             layout.addWidget(label)
             self.update_tab_layout.insertWidget(0, self.update_notification_widget)
@@ -943,10 +960,12 @@ class VtotalscanGUI(QMainWindow):
         body = body.replace('<br><h', '<h').replace('</h1><br>', '</h1>').replace('</h2><br>', '</h2>').replace('</h3><br>', '</h3>')
         body = body.replace('<br><ul>', '<ul>').replace('</ul><br>', '</ul>').replace('<br><li>', '<li>').replace('</li><br>', '</li>')
         body = body.replace('<br><hr>', '<hr>').replace('<hr><br>', '<hr>')
-        release_html = f"<h2>Notas da Versão: {safe_name}</h2>{body}"
+        release_html = f"<h2>{html.escape(T('release_notes_title'))}: {safe_name}</h2>{body}"
         self.release_notes_box.setHtml(release_html)
     
     def start_update_process(self) -> None:
+        if not is_frozen_build():
+            return
         url, asset_name = self.update_info.get("url"), self.update_info.get("asset_name")
         if not url or not asset_name:
             QMessageBox.critical(self, "Erro", "URL de atualização não encontrada.")
@@ -964,7 +983,7 @@ class VtotalscanGUI(QMainWindow):
 
     def on_download_finished(self, success: bool, downloaded_path: str, error_message: str) -> None:
         self.download_progress.close()
-        self.btn_update_now.setEnabled(True); self.btn_update_now.setText("Atualizar agora")
+        self.btn_update_now.setEnabled(True); self.btn_update_now.setText(T("update_now_button"))
 
         if not success:
             QMessageBox.critical(self, "Falha no Download", f"Não foi possível baixar a atualização:\n{error_message}")

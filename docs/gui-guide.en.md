@@ -4,17 +4,31 @@
 
 ```bash
 threatdeflect-gui
-# or with uv:
-uv run threatdeflect-gui
 ```
 
-The interface has tabs for each type of analysis and a settings area.
+From source, use `uv run threatdeflect-gui`.
+
+On first launch, the **Welcome to ThreatDeflect** screen asks for the VirusTotal key (required), the GitHub token (recommended), and the Ollama endpoint (optional). You can skip it and configure later.
+
+---
+
+## Overview
+
+| Area | Purpose |
+|------|---------|
+| **Header** | Status (**READY** or **SCANNING**), **Update Usage** button, and **Settings** button |
+| **Analysis tabs** | **IOC Analysis** and **Repository Analysis** |
+| **Bottom panel** | **Activity Console**, **Results**, **AI Generated Summary**, and **Updates** |
+| **AI bar** | **AI Model** selection and summary buttons |
+| **Status bar** | API usage (VirusTotal, Shodan, and GitHub). **Update Usage** refreshes the numbers |
+
+You can drag the divider between the analysis tabs and the bottom panel to give the results more room.
 
 ---
 
 ## IOC Analysis
 
-Allows you to look up IPs, URLs, and domains across multiple threat intelligence sources.
+Looks up IPs, URLs, and domains across multiple threat intelligence sources.
 
 1. Open the **IOC Analysis** tab
 2. Paste the indicators (one per line) or click **Import from File**
@@ -26,71 +40,94 @@ https://some-random-domain.net/path
 8.8.8.8
 ```
 
-The app queries the APIs in parallel and generates an Excel report with the results.
+The APIs are queried in parallel and the results go into an Excel report.
 
 ### File Reputation Check
 
-In the same tab, click **Check File Reputation** to verify local files. ThreatDeflect calculates the SHA256 hash locally and queries VirusTotal and MalwareBazaar. **No files are uploaded.**
+In the same tab, click **Check File Reputation**. ThreatDeflect calculates the SHA256 hash locally and looks it up on VirusTotal and MalwareBazaar. **No files are uploaded.**
 
 ---
 
 ## Repository Analysis
 
-Allows you to scan GitHub and GitLab repositories for secrets, vulnerable dependencies, IOCs, and suspicious patterns.
+Searches GitHub and GitLab repositories or local folders for secrets, vulnerable dependencies, IOCs, and suspicious patterns.
 
 1. Open the **Repository Analysis** tab
-2. Paste the repository URLs (one per line)
+2. Paste the URLs (one per line), click **Import list**, or use **Select folder** to add a local project
 3. Click **Analyze Repositories**
 
 ```
 https://github.com/org/repo
+/home/user/projects/api
 ```
 
+While the scan runs, the status changes to **SCANNING** and the **Cancel** button stops it.
+
 !!! info "No cloning"
-    The analysis is performed via API, without needing to clone the entire repository.
+    Remote repositories are read through the API, without cloning. Local folders are read straight from disk and do not use GitHub API quota.
+
+### Paranoid Mode
+
+Every finding gets a confidence score from 0 to 1. At 0.60 or higher it is reported. Between 0.30 and 0.60 it is kept for review. Below that it is discarded.
+
+Check **Paranoid mode** to treat the review band as findings. Coverage goes up, and so do false positives. It is meant for one-off audits, such as a suspected leak or an old repository.
+
+---
+
+## Results
+
+When a repository analysis finishes, the **Results** tab opens on its own.
+
+- **Counters** by severity (CRITICAL, HIGH, MEDIUM, LOW), items **IN REVIEW**, and **FILES** analyzed
+- **Table** sorted by severity, with type, location (file and line), masked evidence, and confidence
+- Hover over the type to see the finding description
+
+The table shows up to 1,000 rows. The Excel report has the full list, with review items on a separate sheet.
 
 ---
 
 ## Activity Console
 
-Displays real-time logs during analysis. Useful for tracking progress and identifying errors.
+Displays real-time logs. Useful for tracking progress and identifying errors.
 
 ---
 
 ## AI Summary
 
-In the **AI-Generated Summary** tab, you can generate executive summaries using local Ollama models.
+Generates executive summaries with local Ollama models.
 
-1. Select the model from the list (e.g., `llama3:8b`, `gpt-oss:20b`, `mistral`)
+1. Pick the model in **AI Model** (e.g., `llama3:8b`, `gpt-oss:20b`, `mistral`)
 2. Click **Generate Text Summary** or **Generate PDF Summary**
 
+The text shows up in the **AI Generated Summary** tab.
+
 !!! tip "Privacy"
-    All summaries are generated locally. No data is sent to cloud services.
+    Summaries are generated locally. No data is sent to cloud services.
 
 ---
 
 ## Updates
 
-The **Updates** tab automatically checks for new available versions and displays the release notes.
+The **Updates** tab checks for a new version and shows the release notes. In the executable, the **Update now** button downloads the new version and restarts the program. When running from source, the **Open on GitHub** button takes you to the release page.
 
 ---
 
 ## Settings
 
-Access via the **Settings** button in the top-right corner.
+Click **Settings** in the top-right corner.
 
-### Available Tabs
+### Tabs
 
 | Tab | Contents |
 |-----|----------|
-| **General** | Log path, language (PT-BR / EN-US) |
-| **API Keys** | VirusTotal, AbuseIPDB, URLHaus, Shodan, MalwareBazaar, GitHub, GitLab |
-| **Ollama** | Ollama endpoint, connection test |
-| **About** | Version, author, license |
+| **General** | Log path, language (PT-BR / EN-US), and analysis cache cleanup |
+| **API Keys** | VirusTotal, AbuseIPDB, URLHaus, Shodan, MalwareBazaar, GitHub, and GitLab |
+| **Ollama** | Ollama endpoint and connection test |
+| **About** | Version, author, and license |
 
 ### Language
 
-ThreatDeflect supports Portuguese (BR) and English (US). Switch the language in the General tab of the settings. The change is applied immediately.
+ThreatDeflect supports Portuguese (BR) and English (US). Switch the language in the **General** tab. The change takes effect the next time the program starts.
 
 ### Key Storage
 

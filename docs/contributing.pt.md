@@ -1,8 +1,8 @@
-# Contribuicao
+# Contribuição
 
 ## Como contribuir
 
-1. Faca um fork do repositorio
+1. Faca um fork do repositório
 2. Crie uma branch: `git checkout -b feature/nova-feature`
 3. Commit: `git commit -m "feat: add nova feature"`
 4. Push: `git push origin feature/nova-feature`
@@ -10,19 +10,19 @@
 
 ---
 
-## Padroes de commit
+## Padrões de commit
 
-Usamos [Conventional Commits](https://www.conventionalcommits.org/) em ingles:
+Usamos [Conventional Commits](https://www.conventionalcommits.org/) em inglês:
 
 | Prefixo | Uso |
 |---------|-----|
 | `feat:` | Nova funcionalidade |
-| `fix:` | Correcao de bug |
-| `docs:` | Alteracao na documentacao |
-| `refactor:` | Refatoracao sem mudanca de comportamento |
-| `test:` | Adicao ou correcao de testes |
-| `build:` | Mudanca no sistema de build ou dependencias |
-| `ci:` | Mudanca nos arquivos de CI/CD |
+| `fix:` | Correção de bug |
+| `docs:` | Alteração na documentação |
+| `refactor:` | Refatoracao sem mudança de comportamento |
+| `test:` | Adição ou correção de testes |
+| `build:` | Mudança no sistema de build ou dependências |
+| `ci:` | Mudança nos arquivos de CI/CD |
 
 Exemplos:
 
@@ -70,6 +70,6 @@ rust_core/
 
 ---
 
-## Licenca
+## Licença
 
-Ao submeter um Pull Request, voce concorda que suas contribuicoes serao licenciadas sob a mesma licenca **GPLv3** do projeto.
+Ao submeter um Pull Request, você concorda que suas contribuições serão licenciadas sob a mesma licença **GPLv3** do projeto.

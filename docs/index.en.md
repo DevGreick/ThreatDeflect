@@ -25,7 +25,7 @@
 
 **2.** Run the file (see [Installation](installation.md) for platform-specific instructions)
 
-**3.** Go to **Settings** and enter your **VirusTotal** key to start analyzing
+**3.** Enter your **VirusTotal** key on the welcome screen or in **Settings** and start analyzing
 
 ---
 
@@ -36,18 +36,20 @@
 | Module | What it does | Sources queried |
 |--------|--------------|-----------------|
 | **IOCs** | Bulk lookup of IPs and URLs | VirusTotal, AbuseIPDB, Shodan, URLHaus |
-| **Repositories** | Scanning of GitHub/GitLab repos | Secrets, dependencies, IOCs, suspicious patterns |
+| **Repositories** | Scanning of GitHub/GitLab repositories and local folders | Secrets, dependencies, IOCs, suspicious patterns |
 | **Files** | Reputation by SHA256 hash | VirusTotal, MalwareBazaar |
 
 ### Highlights
 
 - **Dual interface**: full GUI (PySide6) and robust CLI (Typer/Rich)
 - **Hybrid Rust + Python engine**: secret detection with native performance via PyO3
+- **Fewer false positives**: every finding gets a confidence score, and doubtful ones go to review instead of raising an alert
+- **CI ready**: `--fail-on` gates the pipeline and `--sarif` sends findings to GitHub code scanning
 - **Local AI**: executive summaries with Ollama, no data sent to the cloud
 - **Bilingual**: Portuguese (BR) and English, configurable via CLI or GUI
 - **Reports**: Excel (.xlsx) and PDF with detailed data
 - **Security**: keys stored in the OS keyring, files are never uploaded (only hashes)
-- **46 detection rules**: AWS keys, GitHub tokens, Discord webhooks, reverse shells, crypto miners, and more
+- **61 detection rules**: AWS keys, GitHub tokens, Discord webhooks, reverse shells, crypto miners, and more
 
 ---
 
@@ -55,9 +57,9 @@
 
 | Page | Description |
 |------|-------------|
-| [Installation](installation.md) | Executables, pip, uv, source code |
+| [Installation](installation.md) | Executables, direct install, uv, and source code |
 | [GUI Guide](gui-guide.md) | How to use the graphical interface |
-| [CLI Reference](cli-reference.md) | All commands with examples |
+| [CLI Reference](cli-reference.md) | All commands, with examples and CI usage |
 | [Rules Engine](rules-engine.md) | rules.yaml, calibration, rule list |
 | [Rust Engine](rust-engine.md) | Compilation and hybrid engine internals |
 | [APIs](api-configuration.md) | How to configure VirusTotal, Shodan, etc. |

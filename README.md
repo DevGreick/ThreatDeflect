@@ -116,6 +116,18 @@ No Windows, ative o ambiente com `.venv\Scripts\activate`.
 
 Para tópicos avançados (Rust engine, regras customizadas, Ollama), consulte a **[documentação completa](https://devgreick.github.io/ThreatDeflect/)**.
 
+### Desinstalar
+
+Antes de remover o programa, apague as chaves de API e os dados locais:
+
+```bash
+threatdeflect config reset
+```
+
+Na GUI, use **Remover Chaves e Dados**, em **Configurações**, aba **Geral**. Depois, apague o executável ou rode `uv tool uninstall threatdeflect` (ou `pipx uninstall threatdeflect`). Os relatórios Excel e PDF não são apagados.
+
+Se o programa já foi removido, as chaves continuam no keyring do sistema com o nome `vtotalscan`. As configurações ficam em `~/.config/ThreatDeflect` (Linux), `~/Library/Application Support/ThreatDeflect` (macOS) ou `%APPDATA%\ThreatDeflect` (Windows), e o log em `~/threatdeflect.log`.
+
 ## Configuração de APIs
 
 Apenas o **VirusTotal** é obrigatório. As demais ampliam a cobertura de análise.
@@ -175,7 +187,19 @@ threatdeflect repo . --fail-on high --sarif threatdeflect.sarif
 threatdeflect repo ~/projetos/api --paranoid
 ```
 
-> `--fail-on` encerra com código 2 quando houver achado da severidade informada ou maior, pronto para barrar o CI. `--sarif` gera o arquivo para o GitHub Code Scanning. `--paranoid` também reporta os achados de confiança intermediária.
+> `--fail-on` encerra com código 2 quando houver achado da severidade informada ou maior, pronto para barrar o CI. `--sarif` gera o arquivo para o GitHub Code Scanning. `--paranoid` liga o [modo paranoico](#modo-paranoico).
+
+### Modo paranoico
+
+Cada achado recebe uma nota de confiança de 0 a 1, calculada pelo contexto: arquivo de teste ou de exemplo, valor com cara de placeholder, entropia e nome da variável.
+
+| Nota | Resultado |
+|------|-----------|
+| 0,60 ou mais | Vira achado: entra no relatório, no SARIF e no `--fail-on` |
+| De 0,30 a 0,60 | Fica em revisão: aba "Repo - Revisão" do Excel e contador **EM REVISÃO** na GUI |
+| Abaixo de 0,30 | É descartado |
+
+O modo paranoico trata a faixa de revisão como achado. A cobertura aumenta, e o falso positivo também. Use em auditorias pontuais, como suspeita de vazamento ou repositório antigo, e deixe desligado no CI do dia a dia. Na CLI, é o `--paranoid` (ou `-p`); na GUI, a caixa **Modo paranoico** da aba **Análise de Repositórios**.
 
 ### No CI (GitHub Actions)
 

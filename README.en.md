@@ -116,6 +116,18 @@ On Windows, activate the environment with `.venv\Scripts\activate`.
 
 For advanced topics (Rust engine, custom rules, Ollama), see the **[full documentation](https://devgreick.github.io/ThreatDeflect/)**.
 
+### Uninstall
+
+Before removing the program, delete the API keys and local data:
+
+```bash
+threatdeflect config reset
+```
+
+In the GUI, use **Remove Keys and Data** under **Settings**, **General** tab. Then delete the executable or run `uv tool uninstall threatdeflect` (or `pipx uninstall threatdeflect`). Excel and PDF reports are not deleted.
+
+If the program is already gone, the keys remain in the system keyring under the name `vtotalscan`. Settings live in `~/.config/ThreatDeflect` (Linux), `~/Library/Application Support/ThreatDeflect` (macOS), or `%APPDATA%\ThreatDeflect` (Windows), and the log in `~/threatdeflect.log`.
+
 ## API Configuration
 
 Only **VirusTotal** is required. The others extend analysis coverage.
@@ -175,7 +187,19 @@ threatdeflect repo . --fail-on high --sarif threatdeflect.sarif
 threatdeflect repo ~/projects/api --paranoid
 ```
 
-> `--fail-on` exits with code 2 when a finding at or above the given severity exists, ready to gate CI. `--sarif` writes a file for GitHub code scanning. `--paranoid` also reports medium-confidence findings.
+> `--fail-on` exits with code 2 when a finding at or above the given severity exists, ready to gate CI. `--sarif` writes a file for GitHub code scanning. `--paranoid` turns on [paranoid mode](#paranoid-mode).
+
+### Paranoid mode
+
+Every finding gets a confidence score from 0 to 1, based on its context: test or example files, placeholder-looking values, entropy, and variable names.
+
+| Score | Outcome |
+|-------|---------|
+| 0.60 or higher | Reported: goes into the report, the SARIF file, and `--fail-on` |
+| 0.30 to 0.60 | Kept for review: "Repo - Revisão" sheet in the Excel report and **IN REVIEW** counter in the GUI |
+| Below 0.30 | Discarded |
+
+Paranoid mode treats the review band as findings. Coverage goes up, and so do false positives. Use it for one-off audits, such as a suspected leak or an old repository, and keep it off in everyday CI. In the CLI it is `--paranoid` (or `-p`); in the GUI, the **Paranoid mode** checkbox on the **Repository Analysis** tab.
 
 ### In CI (GitHub Actions)
 

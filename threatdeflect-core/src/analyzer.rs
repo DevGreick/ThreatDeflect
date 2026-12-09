@@ -846,7 +846,7 @@ impl SecretAnalyzer {
                 let url = url_match.as_str();
                 if is_public_ioc(url) && existing_iocs.insert(sanitize_ioc(url)) {
                     result.findings.push(Finding {
-                        description: format!("Obfuscated URL in Base64: {}...", truncate(url, 50)),
+                        description: format!("Obfuscated URL in Base64: {}...", truncate(&sanitize_ioc(url), 50)),
                         finding_type: "Hidden IOC (Base64)".to_string(),
                         file: file_path.to_string(),
                         match_content: url.to_string(),
@@ -894,7 +894,7 @@ impl SecretAnalyzer {
                 let url = url_match.as_str();
                 if is_public_ioc(url) {
                     result.findings.push(Finding {
-                        description: format!("Obfuscated URL in hex: {}...", truncate(url, 50)),
+                        description: format!("Obfuscated URL in hex: {}...", truncate(&sanitize_ioc(url), 50)),
                         finding_type: "Hidden IOC (Hex)".to_string(),
                         file: file_path.to_string(),
                         match_content: url.to_string(),
@@ -960,7 +960,7 @@ impl SecretAnalyzer {
                 }
             }
             result.findings.push(Finding {
-                description: format!("URL-encoded connection string: {}...", truncate(&decoded, 60)),
+                description: format!("URL-encoded connection string: {}...", truncate(&sanitize_ioc(&decoded), 60)),
                 finding_type: "Hidden IOC (URL Encoded)".to_string(),
                 file: file_path.to_string(),
                 match_content: decoded.clone(),
@@ -1010,7 +1010,7 @@ impl SecretAnalyzer {
                 let url = url_match.as_str();
                 if is_public_ioc(url) {
                     result.findings.push(Finding {
-                        description: format!("Obfuscated URL in char array: {}...", truncate(url, 50)),
+                        description: format!("Obfuscated URL in char array: {}...", truncate(&sanitize_ioc(url), 50)),
                         finding_type: "Hidden IOC (Char Array)".to_string(),
                         file: file_path.to_string(),
                         match_content: url.to_string(),
@@ -1345,6 +1345,7 @@ mod tests {
         let content = concat!("dsn = postgres%3A%2F%2Fadmin%3AXk9m", "P2vL8qR4%40evil.attacker.com%3A5432%2Fdb");
         let result = analyzer.analyze_content(content, "src/config.py", "config.py");
         assert!(types(&result).contains(&"Hidden IOC (URL Encoded)"));
+        assert!(result.findings.iter().all(|f| !f.description.contains("Xk9m")));
         Ok(())
     }
 

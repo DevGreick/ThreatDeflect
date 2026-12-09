@@ -156,7 +156,11 @@ threatdeflect file malware.dll trojan.pdf --ai llama3 -o audit.xlsx
 ```bash
 threatdeflect repo https://github.com/org/repo
 threatdeflect repo https://github.com/org/repo https://gitlab.com/org/repo2 --ai mistral
+threatdeflect repo . --fail-on high --sarif threatdeflect.sarif
+threatdeflect repo ~/projects/api --paranoid
 ```
+
+> `--fail-on` exits with code 2 when a finding at or above the given severity exists, ready to gate CI. `--sarif` writes a file for GitHub code scanning. `--paranoid` also reports medium-confidence findings.
 
 ### View current settings
 

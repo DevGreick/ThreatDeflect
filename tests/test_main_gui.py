@@ -1,14 +1,11 @@
 # tests/test_main_gui.py
 
-import sys
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 import pytest
-from PySide6.QtCore import Qt, QObject, Signal
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from threatdeflect.ui.main_gui import VtotalscanGUI, SettingsDialog
-from threatdeflect.ui.translations import T
 
 pytest_plugins = ["pytest-qt"]
 
@@ -55,7 +52,7 @@ def test_start_repo_analysis_flow(MockRepoAnalysisWorker, qtbot, app, monkeypatc
     app.repo_url_input.setPlainText("https://github.com/user/repo")
     qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
 
-    MockRepoAnalysisWorker.assert_called_once_with(["https://github.com/user/repo"], str(safe_report_path))
+    MockRepoAnalysisWorker.assert_called_once_with(["https://github.com/user/repo"], str(safe_report_path), include_low_confidence=False)
     mock_worker_instance.start.assert_called_once()
 
 @patch('threatdeflect.ui.main_gui.FileAnalysisWorker')
@@ -116,3 +113,112 @@ def test_clear_cache_button_flow(mock_question, mock_information, mock_critical,
     mock_clear_caches.assert_called_once()
     mock_information.assert_called_once()
     mock_critical.assert_not_called()
+
+
+def test_select_folder_appends_path_once(qtbot, app, monkeypatch, tmp_path):
+    monkeypatch.setattr("PySide6.QtWidgets.QFileDialog.getExistingDirectory", lambda *a, **k: str(tmp_path))
+    app.repo_url_input.setPlainText("owner/repo")
+    qtbot.mouseClick(app.btn_select_folder, Qt.LeftButton)
+    qtbot.mouseClick(app.btn_select_folder, Qt.LeftButton)
+    assert app.repo_url_input.toPlainText().splitlines() == ["owner/repo", str(tmp_path)]
+
+
+@patch("threatdeflect.ui.main_gui.RepoAnalysisWorker")
+def test_local_paranoid_scan_skips_github_check(MockRepoAnalysisWorker, qtbot, app, monkeypatch, tmp_path):
+    report = tmp_path / "report.xlsx"
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr("PySide6.QtWidgets.QFileDialog.getSaveFileName", lambda *a, **k: (str(report), None))
+    rate_check = MagicMock(return_value=True)
+    monkeypatch.setattr(app, "_check_rate_limit_before_scan", rate_check)
+    app.repo_url_input.setPlainText(str(project))
+    app.chk_paranoid.setChecked(True)
+    qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
+    rate_check.assert_not_called()
+    MockRepoAnalysisWorker.assert_called_once_with([str(project.resolve())], str(report), include_low_confidence=True)
+    assert app.status_dot.active
+
+
+def test_results_panel_orders_and_counts(app):
+    results = {"repositories": [{
+        "url": "/tmp/project",
+        "stats": {"files_inspected": 3, "files_cached": 2},
+        "review": [{"type": "Generic API Key"}],
+        "findings": [
+            {"severity": "MEDIUM", "type": "Password in URL", "file": "b.py", "line": 4, "evidence": "pass…[9]", "confidence": 0.65},
+            {"severity": "CRITICAL", "type": "AWS Key", "file": "a.py", "line": 1, "evidence": "AKIA…[20]", "confidence": 0.9},
+        ],
+    }]}
+    findings, review = app.results_panel.show_repo_results(results)
+    table = app.results_panel.table
+    assert (findings, review) == (2, 1)
+    assert [table.item(row, 0).text() for row in range(table.rowCount())] == ["CRITICAL", "MEDIUM"]
+    assert table.item(0, 2).text() == "a.py:1"
+    assert table.item(0, 3).text() == "AKIA…[20]"
+    assert app.results_panel.chip_text("CRITICAL") == "CRITICAL 1"
+    assert app.results_panel.chip_text("FILES").endswith(" 5")
+    app.results_panel.clear_results()
+    assert table.rowCount() == 0
+
+
+def test_populate_model_menu_handles_empty_list(app):
+    app.populate_model_menu(["llama3.1:8b", "mistral:7b"])
+    assert app.selected_model.count() == 2
+    assert app.selected_model.isEnabled()
+    app.populate_model_menu([])
+    assert app.selected_model.count() == 1
+    assert not app.selected_model.isEnabled()
+
+
+def test_log_renders_markup_as_text(app):
+    app.log("<img src=x> & <b>bold</b>")
+    assert "<img src=x> & <b>bold</b>" in app.log_console.toPlainText()
+
+
+class _FakeDownload:
+    def __init__(self, payload: bytes) -> None:
+        self.payload = payload
+        self.headers = {"content-length": str(len(payload))}
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def iter_content(self, chunk_size: int = 8192):
+        for start in range(0, len(self.payload), chunk_size):
+            yield self.payload[start:start + chunk_size]
+
+
+def _run_download(monkeypatch, payload: bytes, digest):
+    from threatdeflect.ui.main_gui import DownloadWorker
+    monkeypatch.setattr("threatdeflect.ui.main_gui.requests.get", lambda *a, **k: _FakeDownload(payload))
+    worker = DownloadWorker("https://github.com/org/app/releases/download/v9/App-GUI-Linux", "App-GUI-Linux", digest)
+    outcome = []
+    worker.finished.connect(lambda ok, path, err: outcome.append((ok, path, err)))
+    worker.run()
+    return outcome[0]
+
+
+def test_download_accepts_matching_digest(monkeypatch):
+    import hashlib
+    import os
+    import tempfile
+    payload = os.urandom(20000)
+    ok, path, err = _run_download(monkeypatch, payload, "sha256:" + hashlib.sha256(payload).hexdigest())
+    assert ok, err
+    with open(path, "rb") as handle:
+        assert handle.read() == payload
+    parent = os.path.dirname(path)
+    assert os.path.dirname(parent) == tempfile.gettempdir()
+    assert os.stat(parent).st_mode & 0o077 == 0
+    os.remove(path)
+    os.rmdir(parent)
+
+
+def test_download_rejects_mismatched_or_missing_digest(monkeypatch):
+    import os
+    payload = os.urandom(1024)
+    ok, path, _ = _run_download(monkeypatch, payload, "sha256:" + "0" * 64)
+    assert not ok and path == ""
+    ok, path, _ = _run_download(monkeypatch, payload, None)
+    assert not ok and path == ""
+

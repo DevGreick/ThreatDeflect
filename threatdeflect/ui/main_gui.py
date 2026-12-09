@@ -3,9 +3,11 @@
 import sys
 import os
 import time
+import html
 import logging
 import configparser
-import threading # ALTERAÇÃO: Adicionado o import que faltava.
+import hashlib
+import hmac
 import re
 import tempfile
 import subprocess
@@ -15,12 +17,13 @@ from urllib.parse import urlparse
 
 import requests
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QIcon, QFont, QPixmap, QPalette, QColor
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QPlainTextEdit, QLabel, QTabWidget, QComboBox,
     QFileDialog, QMessageBox, QProgressDialog, QDialog, QLineEdit,
-    QFormLayout, QTextEdit, QStatusBar, QProgressBar, QStackedWidget
+    QFormLayout, QTextEdit, QStatusBar, QProgressBar, QStackedWidget,
+    QCheckBox, QFrame, QSplitter,
 )
 
 if sys.platform == "win32":
@@ -31,10 +34,12 @@ from threatdeflect.core.report_generator import ReportGenerator
 from threatdeflect.core import engine
 from threatdeflect.core.engine import AnalysisError, NoValidTargetsError, InterruptedException
 from threatdeflect.ui.translations import T
+from threatdeflect.ui.theme import CYAN_SOFT, apply_theme, display_font, label_font, mono_font, repolish
+from threatdeflect.ui.widgets import GlitchTitle, PulseDot, ResultsPanel
 from threatdeflect.core.cache_manager import clear_all_caches
 from threatdeflect.utils.utils import (
-    parse_targets, calculate_sha256, resource_path, parse_repo_urls,
-    is_file_writable, safe_get, get_config_path, create_updater_script,
+    parse_targets, resource_path, parse_repo_urls,
+    is_file_writable, get_config_path, create_updater_script,
     get_log_path, get_secret, set_secret, secret_env_name,
 )
 
@@ -44,152 +49,7 @@ try:
 except Exception:
     __version__ = "0.0.0"
 
-APP_STYLESHEET = """
-    QWidget {
-        font-family: 'Segoe UI', 'Inter', sans-serif;
-    }
-    QPushButton {
-        background-color: #3a3f47;
-        color: #e8eaed;
-        border: 1px solid #4a4f57;
-        border-radius: 6px;
-        padding: 7px 16px;
-    }
-    QPushButton:hover {
-        background-color: #4a5060;
-        border: 1px solid #6e9fff;
-    }
-    QPushButton:pressed {
-        background-color: #5a6577;
-    }
-    QPushButton:disabled {
-        background-color: #2a2d33;
-        color: #5a5d63;
-        border: 1px solid #33363c;
-    }
-    QTabWidget::pane {
-        border: 1px solid #3a3f47;
-        border-radius: 4px;
-        background-color: #1e2128;
-    }
-    QTabBar::tab {
-        background-color: #252830;
-        color: #9da3ae;
-        border: 1px solid #3a3f47;
-        border-bottom: none;
-        padding: 8px 18px;
-        margin-right: 2px;
-        border-top-left-radius: 6px;
-        border-top-right-radius: 6px;
-    }
-    QTabBar::tab:selected {
-        background-color: #1e2128;
-        color: #e8eaed;
-        border-bottom: 2px solid #5b9bd5;
-    }
-    QTabBar::tab:hover:!selected {
-        background-color: #2e323a;
-        color: #c4c8d0;
-    }
-    QProgressBar {
-        border: 1px solid #3a3f47;
-        border-radius: 5px;
-        text-align: center;
-        height: 25px;
-        background-color: #1e2128;
-        color: #e8eaed;
-    }
-    QProgressBar::chunk {
-        border-radius: 4px;
-        background-color: #5b9bd5;
-    }
-    QPlainTextEdit, QTextEdit, QLineEdit {
-        background-color: #1a1d23;
-        color: #e8eaed;
-        border: 1px solid #3a3f47;
-        border-radius: 4px;
-        padding: 4px;
-        selection-background-color: #5b9bd5;
-        selection-color: #ffffff;
-    }
-    QPlainTextEdit:focus, QTextEdit:focus, QLineEdit:focus {
-        border: 1px solid #5b9bd5;
-    }
-    QComboBox {
-        background-color: #2e323a;
-        color: #e8eaed;
-        border: 1px solid #3a3f47;
-        border-radius: 4px;
-        padding: 5px 10px;
-    }
-    QComboBox:hover {
-        border: 1px solid #5b9bd5;
-    }
-    QComboBox::drop-down {
-        border: none;
-        width: 20px;
-    }
-    QComboBox QAbstractItemView {
-        background-color: #1e2128;
-        color: #e8eaed;
-        border: 1px solid #5b9bd5;
-        selection-background-color: #3a4a5e;
-        selection-color: #ffffff;
-    }
-    QScrollBar:vertical {
-        background-color: #1a1d23;
-        width: 10px;
-        border: none;
-    }
-    QScrollBar::handle:vertical {
-        background-color: #3a3f47;
-        border-radius: 5px;
-        min-height: 30px;
-    }
-    QScrollBar::handle:vertical:hover {
-        background-color: #5b9bd5;
-    }
-    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-        height: 0px;
-    }
-    QScrollBar:horizontal {
-        background-color: #1a1d23;
-        height: 10px;
-        border: none;
-    }
-    QScrollBar::handle:horizontal {
-        background-color: #3a3f47;
-        border-radius: 5px;
-        min-width: 30px;
-    }
-    QScrollBar::handle:horizontal:hover {
-        background-color: #5b9bd5;
-    }
-    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
-        width: 0px;
-    }
-    QStatusBar {
-        background-color: #1a1d23;
-        color: #9da3ae;
-        border-top: 1px solid #3a3f47;
-        font-size: 11px;
-    }
-    QLabel {
-        color: #e8eaed;
-    }
-    QMessageBox, QDialog {
-        background-color: #252830;
-    }
-    QToolTip {
-        background-color: #2e323a;
-        color: #e8eaed;
-        border: 1px solid #5b9bd5;
-        padding: 4px;
-    }
-    QProgressDialog {
-        background-color: #252830;
-    }
-"""
+REMOTE_REPO_PREFIXES = ("http://", "https://")
 
 
 def setup_logging() -> None:
@@ -207,43 +67,74 @@ def setup_logging() -> None:
     root_logger.addHandler(file_handler)
 
 
+SHA256_DIGEST_PATTERN = re.compile(r"sha256:([0-9a-f]{64})")
+
+
+def expected_sha256(digest: Optional[str]) -> Optional[str]:
+    match = SHA256_DIGEST_PATTERN.fullmatch((digest or "").strip().lower())
+    return match.group(1) if match else None
+
+
 class DownloadWorker(QThread):
     progress = Signal(int, int)
     finished = Signal(bool, str, str)
 
-    def __init__(self, url: str, asset_name: str) -> None:
+    def __init__(self, url: str, asset_name: str, expected_digest: Optional[str] = None) -> None:
         super().__init__()
         self.url = url
         self.asset_name = asset_name
+        self.expected_digest = expected_digest
+
+    @staticmethod
+    def _discard(path: str) -> None:
+        try:
+            os.remove(path)
+            os.rmdir(os.path.dirname(path))
+        except OSError as e:
+            logging.warning(f"Falha ao remover download descartado: {e}")
 
     def run(self) -> None:
         try:
             parsed_url = urlparse(self.url)
-            if parsed_url.hostname not in ("github.com", "objects.githubusercontent.com"):
-                self.finished.emit(False, "", "URL de download fora do dominio permitido.")
+            if parsed_url.scheme != "https" or parsed_url.hostname not in ("github.com", "objects.githubusercontent.com"):
+                self.finished.emit(False, "", "URL de download fora do domínio permitido.")
                 return
 
             safe_name = os.path.basename(self.asset_name).replace("..", "").strip()
             if not safe_name:
-                self.finished.emit(False, "", "Nome de arquivo invalido.")
+                self.finished.emit(False, "", "Nome de arquivo inválido.")
+                return
+
+            expected_hex = expected_sha256(self.expected_digest)
+            if not expected_hex:
+                self.finished.emit(False, "", "Não foi possível verificar a integridade da atualização.")
                 return
 
             response = requests.get(self.url, stream=True, timeout=30)
             response.raise_for_status()
             total_size = int(response.headers.get('content-length', 0))
             downloaded_size = 0
-            temp_dir = tempfile.gettempdir()
-            download_path = os.path.join(temp_dir, safe_name)
+            download_dir = tempfile.mkdtemp(prefix="threatdeflect-update-")
+            download_path = os.path.join(download_dir, safe_name)
+            digest = hashlib.sha256()
 
-            with open(download_path, 'wb') as f:
+            with open(download_path, 'xb') as f:
                 for chunk in response.iter_content(chunk_size=8192):
                     if self.isInterruptionRequested():
+                        f.close()
+                        self._discard(download_path)
                         self.finished.emit(False, "", "Download cancelado.")
                         return
                     f.write(chunk)
+                    digest.update(chunk)
                     downloaded_size += len(chunk)
                     self.progress.emit(downloaded_size, total_size)
-            
+
+            if not hmac.compare_digest(digest.hexdigest(), expected_hex):
+                self._discard(download_path)
+                self.finished.emit(False, "", "O arquivo baixado não confere com a versão publicada.")
+                return
+
             self.finished.emit(True, download_path, "")
         except requests.RequestException as e:
             logging.error(f"Erro no download da atualizacao: {e}", exc_info=True)
@@ -295,10 +186,11 @@ class RepoAnalysisWorker(QThread):
     log_message = Signal(str)
     progress_update = Signal(int, int)
 
-    def __init__(self, repo_urls: List[str], save_path: str) -> None:
+    def __init__(self, repo_urls: List[str], save_path: str, include_low_confidence: bool = False) -> None:
         super().__init__()
         self.repo_urls = repo_urls
         self.save_path = save_path
+        self.include_low_confidence = include_low_confidence
         self.results: Optional[Dict[str, Any]] = None
 
     def run(self) -> None:
@@ -309,7 +201,8 @@ class RepoAnalysisWorker(QThread):
                 repo_urls=self.repo_urls,
                 output_path=Path(self.save_path),
                 log_callback=self.log_message.emit,
-                progress_callback=self.handle_progress
+                progress_callback=self.handle_progress,
+                include_low_confidence=self.include_low_confidence,
             )
             self.finished.emit(True, self.save_path)
         except InterruptedException:
@@ -459,7 +352,7 @@ class SettingsDialog(QDialog):
         layout.addRow(QWidget()) 
 
         btn_clear_cache = QPushButton("Limpar Cache de Análise")
-        btn_clear_cache.setStyleSheet("background-color: #c94040; color: white; font-weight: bold; border: 1px solid #c94040; border-radius: 6px;")
+        btn_clear_cache.setProperty("variant", "danger")
         btn_clear_cache.setToolTip("Remove todos os resultados salvos de análises de repositórios para forçar uma nova análise completa.")
         btn_clear_cache.clicked.connect(self._prompt_and_clear_cache)
         
@@ -637,6 +530,18 @@ class ApiUsageWorker(QThread):
             self.finished.emit({})
 
 
+class ModelListWorker(QThread):
+    models_loaded = Signal(list)
+
+    def run(self) -> None:
+        try:
+            models = ApiClient().get_local_models()
+        except Exception as e:
+            logging.error(f"Erro ao listar modelos locais: {e}", exc_info=True)
+            models = []
+        self.models_loaded.emit(list(models or []))
+
+
 class ReleaseWorker(QThread):
     finished = Signal(dict)
     def run(self) -> None:
@@ -656,12 +561,10 @@ class VtotalscanGUI(QMainWindow):
         self.last_file_results: Optional[Dict[str, Any]] = None
         self.last_repo_results: Optional[Dict[str, Any]] = None
         self.update_info: Dict[str, Any] = {}
-        
-        self.STYLE_AI_BUTTON_INACTIVE = "background-color: #2a2d33; color: #5a5d63; border: 1px solid #33363c; border-radius: 6px;"
-        self.STYLE_AI_BUTTON_ACTIVE = "background-color: #7b68b5; color: white; font-weight: bold; border: 1px solid #7b68b5; border-radius: 6px;"
 
-        self.setWindowTitle(T("window_title"))
-        
+        self.setWindowTitle(f"{T('window_title')} {__version__}")
+        self.setMinimumSize(980, 680)
+
         try:
             self.setWindowIcon(QIcon(resource_path("threatlogo.ico")))
         except Exception as e:
@@ -679,6 +582,10 @@ class VtotalscanGUI(QMainWindow):
         self.btn_scan_repo.setEnabled(not is_running)
         self.btn_scan_files.setEnabled(not is_running)
         self.tab_view_main.tabBar().setEnabled(not is_running)
+        self.status_dot.set_active(is_running)
+        self.status_label.setText(T("status_scanning") if is_running else T("status_ready"))
+        self.status_label.setProperty("active", "true" if is_running else "false")
+        repolish(self.status_label)
         if is_running:
             self.btn_ai_summary.setEnabled(False)
             self.btn_ai_summary_pdf.setEnabled(False)
@@ -686,158 +593,218 @@ class VtotalscanGUI(QMainWindow):
     def show_status_popup(self, title: str, message: str) -> None:
         QMessageBox.information(self, title, message)
 
+    @staticmethod
+    def _section_label(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("sectionLabel")
+        label.setFont(label_font(8.5))
+        return label
+
+    @staticmethod
+    def _primary_button(text: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setProperty("variant", "primary")
+        button.setFont(display_font(10, spacing=2.5))
+        button.setMinimumHeight(44)
+        button.setCursor(Qt.PointingHandCursor)
+        return button
+
     def _setup_ui(self) -> None:
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
-        header_layout = QHBoxLayout()
-        logo_label = QLabel()
-        pixmap = QPixmap(resource_path("threatlogo.png")).scaled(50, 50, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        logo_label.setPixmap(pixmap)
-        btn_update_usage = QPushButton(T("update_usage_button"))
-        btn_update_usage.clicked.connect(self._update_api_usage)
-        btn_config = QPushButton(T("settings_button"))
-        btn_config.setObjectName("btn_config")
-        btn_config.setIcon(QIcon(resource_path("gear.png")))
-        btn_config.clicked.connect(self.open_settings_window)
-        
-        header_layout.addWidget(logo_label)
-        header_layout.addStretch()
-        header_layout.addWidget(btn_update_usage)
-        header_layout.addWidget(btn_config)
-        main_layout.addLayout(header_layout)
-        
+        root_layout = QVBoxLayout(central_widget)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+        root_layout.addWidget(self._create_header())
+
+        body = QWidget()
+        main_layout = QVBoxLayout(body)
+        main_layout.setContentsMargins(16, 14, 16, 12)
+        main_layout.setSpacing(12)
+        root_layout.addWidget(body, 1)
+
         self.tab_view_main = QTabWidget()
-        main_layout.addWidget(self.tab_view_main, 1)
-        ioc_tab = self._create_ioc_tab()
-        self.tab_view_main.addTab(ioc_tab, T("ioc_analysis_tab"))
-        repo_tab = self._create_repo_tab()
-        self.tab_view_main.addTab(repo_tab, T("repo_analysis_tab"))
-        
+        self.tab_view_main.tabBar().setFont(label_font(9))
+        self.tab_view_main.addTab(self._create_ioc_tab(), T("ioc_analysis_tab"))
+        self.tab_view_main.addTab(self._create_repo_tab(), T("repo_analysis_tab"))
+
         self.tab_view_results = QTabWidget()
+        self.tab_view_results.tabBar().setFont(label_font(9))
         self.log_console = QTextEdit()
         self.log_console.setReadOnly(True)
+        self.log_console.setFont(mono_font(9.5))
+        self.results_panel = ResultsPanel()
         self.ai_summary_box = QTextEdit()
         self.ai_summary_box.setReadOnly(True)
-        
+
         self.update_tab_container = QWidget()
         self.update_tab_layout = QVBoxLayout(self.update_tab_container)
-        self.update_tab_layout.setContentsMargins(0, 0, 0, 0)
-        
+        self.update_tab_layout.setContentsMargins(10, 10, 10, 10)
+
         self.release_notes_box = QTextEdit()
         self.release_notes_box.setReadOnly(True)
         self.update_tab_layout.addWidget(self.release_notes_box)
 
         self.tab_view_results.addTab(self.log_console, T("activity_console_tab"))
+        self.tab_view_results.addTab(self.results_panel, T("results_tab"))
         self.tab_view_results.addTab(self.ai_summary_box, T("ai_summary_tab"))
         self.tab_view_results.addTab(self.update_tab_container, T("updates_tab"))
-        
-        main_layout.addWidget(self.tab_view_results, 2)
-        ai_controls_layout = self._create_ai_controls()
-        main_layout.addLayout(ai_controls_layout)
-        self.setStatusBar(QStatusBar(self))
+
+        self.splitter = QSplitter(Qt.Vertical)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(10)
+        self.splitter.addWidget(self.tab_view_main)
+        self.splitter.addWidget(self.tab_view_results)
+        self.splitter.setStretchFactor(0, 2)
+        self.splitter.setStretchFactor(1, 3)
+        self.splitter.setSizes([330, 470])
+        main_layout.addWidget(self.splitter, 1)
+        main_layout.addLayout(self._create_ai_controls())
+        status_bar = QStatusBar(self)
+        status_bar.setFont(mono_font(8.5))
+        self.setStatusBar(status_bar)
+
+    def _create_header(self) -> QFrame:
+        header = QFrame()
+        header.setObjectName("headerBar")
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(16, 10, 16, 10)
+        layout.setSpacing(10)
+        logo_label = QLabel()
+        logo_label.setPixmap(QPixmap(resource_path("threatlogo.png")).scaled(38, 38, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        version_tag = QLabel(f"v{__version__}")
+        version_tag.setObjectName("versionTag")
+        version_tag.setFont(mono_font(9))
+        self.status_dot = PulseDot()
+        self.status_label = QLabel(T("status_ready"))
+        self.status_label.setObjectName("statusText")
+        self.status_label.setFont(label_font(8.5))
+        btn_update_usage = QPushButton(T("update_usage_button"))
+        btn_update_usage.setProperty("variant", "ghost")
+        btn_update_usage.clicked.connect(self._update_api_usage)
+        btn_config = QPushButton(T("settings_button"))
+        btn_config.setObjectName("btn_config")
+        btn_config.setIcon(QIcon(resource_path("gear.png")))
+        btn_config.clicked.connect(self.open_settings_window)
+        layout.addWidget(logo_label)
+        layout.addWidget(GlitchTitle("ThreatDeflect"))
+        layout.addWidget(version_tag)
+        layout.addStretch()
+        layout.addWidget(self.status_dot)
+        layout.addWidget(self.status_label)
+        layout.addSpacing(14)
+        layout.addWidget(btn_update_usage)
+        layout.addWidget(btn_config)
+        return header
 
     def _create_repo_tab(self) -> QWidget:
         repo_tab = QWidget()
         repo_layout = QVBoxLayout(repo_tab)
-        repo_label = QLabel(T("repo_input_label"))
-        repo_label.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        repo_layout.setContentsMargins(12, 12, 12, 12)
+        repo_layout.setSpacing(10)
         self.repo_url_input = QPlainTextEdit()
-        self.repo_url_input.setPlaceholderText("https://github.com/owner/repo\nowner/repo (assume GitHub)\nhttps://gitlab.com/owner/repo")
+        self.repo_url_input.setFont(mono_font(10))
+        self.repo_url_input.setPlaceholderText("https://github.com/owner/repo\nowner/repo\nhttps://gitlab.com/owner/repo\n~/code/app")
         self.repo_url_input.setToolTip(T("tooltip_repo_input"))
+
         repo_action_layout = QHBoxLayout()
+        repo_action_layout.setSpacing(8)
         btn_load_repos = QPushButton(T("import_repos_button"))
         btn_load_repos.clicked.connect(self.select_repo_file)
+        self.btn_select_folder = QPushButton(T("select_folder_button"))
+        self.btn_select_folder.clicked.connect(self.select_repo_folder)
         btn_clear_repos = QPushButton(T("clear_repos_button"))
+        btn_clear_repos.setProperty("variant", "ghost")
         btn_clear_repos.clicked.connect(self.clear_repo_input)
+        self.chk_paranoid = QCheckBox(T("paranoid_mode_checkbox"))
+        self.chk_paranoid.setToolTip(T("tooltip_paranoid_mode"))
+        self.chk_paranoid.setFont(label_font(8.5))
         repo_action_layout.addWidget(btn_load_repos)
+        repo_action_layout.addWidget(self.btn_select_folder)
         repo_action_layout.addWidget(btn_clear_repos)
         repo_action_layout.addStretch()
-        
+        repo_action_layout.addWidget(self.chk_paranoid)
+
+        self.btn_scan_repo = self._primary_button(T("analyze_repos_button"))
+        self.btn_scan_repo.clicked.connect(self.start_repo_analysis)
         scan_repo_button_container = QWidget()
         scan_repo_layout = QVBoxLayout(scan_repo_button_container)
-        scan_repo_layout.setContentsMargins(0,0,0,0)
-        self.btn_scan_repo = QPushButton(T("analyze_repos_button"))
-        self.btn_scan_repo.setStyleSheet("background-color: #5b9bd5; color: white; font-weight: bold; border: 1px solid #5b9bd5; border-radius: 6px;")
-        self.btn_scan_repo.setFixedHeight(40)
-        self.btn_scan_repo.setFont(QFont("Segoe UI", 10, QFont.Bold))
-        self.btn_scan_repo.clicked.connect(self.start_repo_analysis)
+        scan_repo_layout.setContentsMargins(0, 0, 0, 0)
         scan_repo_layout.addWidget(self.btn_scan_repo)
-        
+
         self.progress_repo_container = QWidget()
         self.progress_repo_container.setVisible(False)
         progress_repo_layout = QHBoxLayout(self.progress_repo_container)
-        progress_repo_layout.setContentsMargins(0,0,0,0)
-        
+        progress_repo_layout.setContentsMargins(0, 0, 0, 0)
         self.repo_progress_bar = QProgressBar()
-        
+        self.repo_progress_bar.setFont(mono_font(9))
+        self.repo_progress_bar.setMinimumHeight(44)
         self.btn_cancel_repo_scan = QPushButton(T("cancel_button"))
-        self.btn_cancel_repo_scan.setFixedHeight(30)
-        
-        progress_repo_layout.addWidget(self.repo_progress_bar)
+        self.btn_cancel_repo_scan.setProperty("variant", "danger")
+        self.btn_cancel_repo_scan.setMinimumHeight(44)
+        progress_repo_layout.addWidget(self.repo_progress_bar, 1)
         progress_repo_layout.addWidget(self.btn_cancel_repo_scan)
 
         self.repo_action_stack = QStackedWidget()
         self.repo_action_stack.addWidget(scan_repo_button_container)
         self.repo_action_stack.addWidget(self.progress_repo_container)
-        
-        repo_layout.addWidget(repo_label)
+
+        repo_layout.addWidget(self._section_label(T("repo_input_label")))
         repo_layout.addWidget(self.repo_url_input, 1)
         repo_layout.addLayout(repo_action_layout)
         repo_layout.addWidget(self.repo_action_stack)
-        
         return repo_tab
 
     def _create_ioc_tab(self) -> QWidget:
         ioc_tab = QWidget()
         ioc_layout = QVBoxLayout(ioc_tab)
-        input_label = QLabel(T("ioc_input_label"))
-        input_label.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        ioc_layout.setContentsMargins(12, 12, 12, 12)
+        ioc_layout.setSpacing(10)
         self.text_area = QPlainTextEdit()
+        self.text_area.setFont(mono_font(10))
         self.text_area.setPlaceholderText("8.8.8.8\n185.172.128.150\ngoogle.com\nhttps://some-random-domain.net/path")
         self.text_area.setToolTip(T("tooltip_ioc_input"))
+
         action_bar_layout = QHBoxLayout()
+        action_bar_layout.setSpacing(8)
         btn_load = QPushButton(T("import_targets_button"))
         btn_load.clicked.connect(self.select_file)
-        
         self.btn_scan_files = QPushButton(T("check_file_reputation_button"))
         self.btn_scan_files.setToolTip(T("tooltip_file_reputation"))
         self.btn_scan_files.clicked.connect(self.start_file_analysis)
-        
         btn_clear = QPushButton(T("clear_button"))
+        btn_clear.setProperty("variant", "ghost")
         btn_clear.clicked.connect(self.clear_text)
         action_bar_layout.addWidget(btn_load)
         action_bar_layout.addWidget(self.btn_scan_files)
         action_bar_layout.addWidget(btn_clear)
+        action_bar_layout.addStretch()
 
+        self.btn_scan_iocs = self._primary_button(T("analyze_targets_button"))
+        self.btn_scan_iocs.clicked.connect(self.start_ioc_analysis)
         scan_ioc_button_container = QWidget()
         scan_ioc_layout = QVBoxLayout(scan_ioc_button_container)
-        scan_ioc_layout.setContentsMargins(0,0,0,0)
-        self.btn_scan_iocs = QPushButton(T("analyze_targets_button"))
-        self.btn_scan_iocs.setStyleSheet("background-color: #2ea87a; color: white; font-weight: bold; border: 1px solid #2ea87a; border-radius: 6px;")
-        self.btn_scan_iocs.setFixedHeight(40)
-        self.btn_scan_iocs.setFont(QFont("Segoe UI", 10, QFont.Bold))
-        self.btn_scan_iocs.clicked.connect(self.start_ioc_analysis)
+        scan_ioc_layout.setContentsMargins(0, 0, 0, 0)
         scan_ioc_layout.addWidget(self.btn_scan_iocs)
 
         self.progress_ioc_container = QWidget()
         self.progress_ioc_container.setVisible(False)
         progress_ioc_layout = QHBoxLayout(self.progress_ioc_container)
-        progress_ioc_layout.setContentsMargins(0,0,0,0)
-
+        progress_ioc_layout.setContentsMargins(0, 0, 0, 0)
         self.ioc_progress_bar = QProgressBar()
-
+        self.ioc_progress_bar.setFont(mono_font(9))
+        self.ioc_progress_bar.setMinimumHeight(44)
         self.btn_cancel_ioc_scan = QPushButton(T("cancel_button"))
-        self.btn_cancel_ioc_scan.setFixedHeight(30)
-
-        progress_ioc_layout.addWidget(self.ioc_progress_bar)
+        self.btn_cancel_ioc_scan.setProperty("variant", "danger")
+        self.btn_cancel_ioc_scan.setMinimumHeight(44)
+        progress_ioc_layout.addWidget(self.ioc_progress_bar, 1)
         progress_ioc_layout.addWidget(self.btn_cancel_ioc_scan)
 
         self.ioc_action_stack = QStackedWidget()
         self.ioc_action_stack.addWidget(scan_ioc_button_container)
         self.ioc_action_stack.addWidget(self.progress_ioc_container)
 
-        ioc_layout.addWidget(input_label)
+        ioc_layout.addWidget(self._section_label(T("ioc_input_label")))
         ioc_layout.addWidget(self.text_area, 1)
         ioc_layout.addLayout(action_bar_layout)
         ioc_layout.addWidget(self.ioc_action_stack)
@@ -845,27 +812,30 @@ class VtotalscanGUI(QMainWindow):
 
     def _create_ai_controls(self) -> QHBoxLayout:
         ai_controls_layout = QHBoxLayout()
-        ai_label = QLabel(T("ai_model_label"))
-        ai_label.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        ai_controls_layout.setSpacing(8)
         self.selected_model = QComboBox()
         self.selected_model.addItem("Carregando...")
         self.selected_model.setEnabled(False)
         self.selected_model.setToolTip(T("tooltip_ai_model"))
+        self.selected_model.setFont(mono_font(9.5))
         self.btn_ai_summary = QPushButton(T("generate_text_summary_button"))
-        self.btn_ai_summary.setStyleSheet(self.STYLE_AI_BUTTON_INACTIVE)
+        self.btn_ai_summary.setProperty("variant", "ai")
         self.btn_ai_summary.setEnabled(False)
         self.btn_ai_summary.clicked.connect(lambda: self._initiate_ai_summary(generate_pdf=False))
         self.btn_ai_summary_pdf = QPushButton(T("generate_pdf_summary_button"))
-        self.btn_ai_summary_pdf.setStyleSheet(self.STYLE_AI_BUTTON_INACTIVE)
+        self.btn_ai_summary_pdf.setProperty("variant", "ai")
         self.btn_ai_summary_pdf.setEnabled(False)
         self.btn_ai_summary_pdf.clicked.connect(lambda: self._initiate_ai_summary(generate_pdf=True))
-        ai_controls_layout.addWidget(ai_label)
+        ai_controls_layout.addWidget(self._section_label(T("ai_model_label")))
         ai_controls_layout.addWidget(self.selected_model, 1)
         ai_controls_layout.addWidget(self.btn_ai_summary)
         ai_controls_layout.addWidget(self.btn_ai_summary_pdf)
         return ai_controls_layout
 
     def _update_api_usage(self) -> None:
+        running = getattr(self, "usage_thread", None)
+        if running is not None and running.isRunning():
+            return
         self.statusBar().showMessage("Atualizando uso das APIs...")
         self.usage_thread = ApiUsageWorker()
         self.usage_thread.finished.connect(self.on_api_usage_updated)
@@ -919,16 +889,20 @@ class VtotalscanGUI(QMainWindow):
                 asset = next((a for a in release_info.get("assets", []) if "GUI" in a.get("name", "") and "macOS" in a.get("name", "")), None)
             else:
                 asset = next((a for a in release_info.get("assets", []) if "GUI" in a.get("name", "") and "Linux" in a.get("name", "")), None)
-            self.update_info = {"url": asset.get("browser_download_url") if asset else None, "asset_name": asset.get("name") if asset else None}
+            self.update_info = {
+                "url": asset.get("browser_download_url") if asset else None,
+                "asset_name": asset.get("name") if asset else None,
+                "digest": asset.get("digest") if asset else None,
+            }
             
-            self.update_notification_widget = QWidget()
-            self.update_notification_widget.setStyleSheet("background-color: #252830; border: 1px solid #5b9bd5; border-radius: 6px;")
+            self.update_notification_widget = QFrame()
+            self.update_notification_widget.setObjectName("card")
+            self.update_notification_widget.setProperty("tone", "accent")
             layout = QVBoxLayout(self.update_notification_widget)
-            title = QLabel(f"Nova versão {latest_version_str} disponível!")
-            title.setStyleSheet("color: #5b9bd5; font-size: 16px; font-weight: bold;"); title.setAlignment(Qt.AlignCenter)
-            subtitle = QLabel(f"Sua versão atual é a {__version__}."); subtitle.setStyleSheet("color: #9da3ae;"); subtitle.setAlignment(Qt.AlignCenter)
-            self.btn_update_now = QPushButton("Atualizar Agora")
-            self.btn_update_now.setStyleSheet("background-color: #2ea87a; color: white; padding: 10px; font-weight: bold; border: 1px solid #2ea87a; border-radius: 6px;")
+            title = QLabel(f"Nova versão {latest_version_str} disponível")
+            title.setObjectName("cardTitle"); title.setFont(display_font(12, spacing=2.5)); title.setAlignment(Qt.AlignCenter)
+            subtitle = QLabel(f"Sua versão atual é a {__version__}."); subtitle.setObjectName("mutedNote"); subtitle.setAlignment(Qt.AlignCenter)
+            self.btn_update_now = self._primary_button("Atualizar agora")
             if not self.update_info["url"]:
                 platform_name = "Windows" if sys.platform == "win32" else "macOS" if sys.platform == "darwin" else "Linux"
                 self.btn_update_now.setText(f"Executável para {platform_name} não encontrado")
@@ -938,14 +912,16 @@ class VtotalscanGUI(QMainWindow):
             layout.addWidget(title); layout.addWidget(subtitle); layout.addWidget(self.btn_update_now)
             self.update_tab_layout.insertWidget(0, self.update_notification_widget)
         else:
-            self.update_notification_widget = QWidget()
-            self.update_notification_widget.setStyleSheet("background-color: #252830; border: 1px solid #2ea87a; border-radius: 6px; padding: 10px;")
+            self.update_notification_widget = QFrame()
+            self.update_notification_widget.setObjectName("card")
+            self.update_notification_widget.setProperty("tone", "ok")
             layout = QHBoxLayout(self.update_notification_widget)
-            label = QLabel("Seu ThreatDeflect está atualizado!"); label.setStyleSheet("color: #2ea87a; font-weight: bold;"); label.setAlignment(Qt.AlignCenter)
+            label = QLabel("Seu ThreatDeflect está atualizado")
+            label.setObjectName("cardOk"); label.setFont(label_font(9)); label.setAlignment(Qt.AlignCenter)
             layout.addWidget(label)
             self.update_tab_layout.insertWidget(0, self.update_notification_widget)
-        
-        line = QWidget(); line.setFixedHeight(1); line.setStyleSheet("background-color: #3a3f47;")
+
+        line = QFrame(); line.setObjectName("divider")
         self.update_tab_layout.insertWidget(1, line)
         
         raw_body = release_info.get('body', 'Conteúdo não disponível.')
@@ -967,7 +943,7 @@ class VtotalscanGUI(QMainWindow):
         body = body.replace('<br><h', '<h').replace('</h1><br>', '</h1>').replace('</h2><br>', '</h2>').replace('</h3><br>', '</h3>')
         body = body.replace('<br><ul>', '<ul>').replace('</ul><br>', '</ul>').replace('<br><li>', '<li>').replace('</li><br>', '</li>')
         body = body.replace('<br><hr>', '<hr>').replace('<hr><br>', '<hr>')
-        release_html = f"<h2>Notas da Versao: {safe_name}</h2>{body}"
+        release_html = f"<h2>Notas da Versão: {safe_name}</h2>{body}"
         self.release_notes_box.setHtml(release_html)
     
     def start_update_process(self) -> None:
@@ -980,7 +956,7 @@ class VtotalscanGUI(QMainWindow):
         self.download_progress = QProgressDialog("Baixando atualização...", "Cancelar", 0, 100, self)
         self.download_progress.setWindowTitle("Atualização em Progresso"); self.download_progress.setWindowModality(Qt.WindowModal); self.download_progress.show()
 
-        self.download_worker = DownloadWorker(url, asset_name)
+        self.download_worker = DownloadWorker(url, asset_name, self.update_info.get("digest"))
         self.download_progress.canceled.connect(self.download_worker.requestInterruption)
         self.download_worker.progress.connect(lambda d, t: self.download_progress.setValue(int(d / t * 100) if t > 0 else 0))
         self.download_worker.finished.connect(self.on_download_finished)
@@ -988,7 +964,7 @@ class VtotalscanGUI(QMainWindow):
 
     def on_download_finished(self, success: bool, downloaded_path: str, error_message: str) -> None:
         self.download_progress.close()
-        self.btn_update_now.setEnabled(True); self.btn_update_now.setText("Atualizar Agora")
+        self.btn_update_now.setEnabled(True); self.btn_update_now.setText("Atualizar agora")
 
         if not success:
             QMessageBox.critical(self, "Falha no Download", f"Não foi possível baixar a atualização:\n{error_message}")
@@ -1023,7 +999,6 @@ class VtotalscanGUI(QMainWindow):
 
         desc = QLabel(T("wizard_description"))
         desc.setWordWrap(True)
-        desc.setFont(QFont("Segoe UI", 10))
         layout.addWidget(desc)
 
         form = QFormLayout()
@@ -1037,7 +1012,7 @@ class VtotalscanGUI(QMainWindow):
         github_input.setEchoMode(QLineEdit.Password)
         github_hint = QLabel(T("wizard_github_hint"))
         github_hint.setWordWrap(True)
-        github_hint.setStyleSheet("color: #9da3ae; font-size: 11px;")
+        github_hint.setObjectName("mutedNote")
         form.addRow(T("wizard_github_label"), github_input)
         form.addRow("", github_hint)
 
@@ -1048,12 +1023,12 @@ class VtotalscanGUI(QMainWindow):
         layout.addLayout(form)
 
         status_label = QLabel("")
-        status_label.setStyleSheet("color: #e74c3c;")
+        status_label.setObjectName("errorText")
         layout.addWidget(status_label)
 
         btn_layout = QHBoxLayout()
         btn_save = QPushButton(T("wizard_save_button"))
-        btn_save.setStyleSheet("background-color: #5b9bd5; color: white; font-weight: bold; border-radius: 6px; padding: 8px 16px;")
+        btn_save.setProperty("variant", "primary")
         btn_skip = QPushButton(T("wizard_skip_button"))
         btn_layout.addWidget(btn_skip)
         btn_layout.addWidget(btn_save)
@@ -1094,10 +1069,14 @@ class VtotalscanGUI(QMainWindow):
         wizard.exec()
 
     def load_models_async(self) -> None:
-        threading.Thread(target=self.populate_model_menu, daemon=True).start()
+        running = getattr(self, "models_thread", None)
+        if running is not None and running.isRunning():
+            return
+        self.models_thread = ModelListWorker()
+        self.models_thread.models_loaded.connect(self.populate_model_menu)
+        self.models_thread.start()
 
-    def populate_model_menu(self) -> None:
-        models = ApiClient().get_local_models()
+    def populate_model_menu(self, models: List[str]) -> None:
         self.selected_model.clear()
         if models and "não encontrado" not in models[0].lower() and "erro" not in models[0].lower():
             self.selected_model.addItems(models)
@@ -1132,6 +1111,17 @@ class VtotalscanGUI(QMainWindow):
             except Exception as e:
                 QMessageBox.critical(self, "Erro", f"Não foi possível ler o arquivo:\n{e}")
 
+    def select_repo_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, T("select_folder_dialog_title"), str(Path.home()))
+        if not folder:
+            return
+        lines = [line for line in self.repo_url_input.toPlainText().splitlines() if line.strip()]
+        if folder in (line.strip() for line in lines):
+            return
+        lines.append(folder)
+        self.repo_url_input.setPlainText("\n".join(lines))
+        self.log(f"Pasta adicionada: {folder}")
+
     def clear_text(self) -> None:
         self.text_area.clear()
         self.log("Área de alvos limpa.")
@@ -1141,14 +1131,15 @@ class VtotalscanGUI(QMainWindow):
         self.log("Área de repositórios limpa.")
 
     def log(self, message: str) -> None:
-        self.log_console.append(f"[{time.strftime('%H:%M:%S')}] >> {message}")
+        timestamp = time.strftime('%H:%M:%S')
+        safe_message = html.escape(str(message)).replace("\n", "<br>")
+        self.log_console.append(f'<span style="color:{CYAN_SOFT}">[{timestamp}]</span> {safe_message}')
 
     def _reset_results(self) -> None:
         self.last_ioc_results, self.last_file_results, self.last_repo_results = None, None, None
+        self.results_panel.clear_results()
         self.btn_ai_summary.setEnabled(False)
         self.btn_ai_summary_pdf.setEnabled(False)
-        self.btn_ai_summary.setStyleSheet(self.STYLE_AI_BUTTON_INACTIVE)
-        self.btn_ai_summary_pdf.setStyleSheet(self.STYLE_AI_BUTTON_INACTIVE)
 
     def _check_rate_limit_before_scan(self, repo_count: int) -> bool:
         try:
@@ -1182,14 +1173,15 @@ class VtotalscanGUI(QMainWindow):
         self._set_ui_for_analysis(True)
         self._reset_results()
         repo_urls, invalid, duplicates = parse_repo_urls(self.repo_url_input.toPlainText())
-        if duplicates: QMessageBox.information(self, "Entradas Duplicadas", f"URLs duplicadas ignoradas:\n" + "\n".join(duplicates))
-        if invalid: QMessageBox.warning(self, "Entradas Inválidas", f"Entradas ignoradas por não serem URLs válidas:\n" + "\n".join(invalid))
+        if duplicates: QMessageBox.information(self, "Entradas duplicadas", "Entradas duplicadas ignoradas:\n" + "\n".join(duplicates))
+        if invalid: QMessageBox.warning(self, T("invalid_entries_title"), T("invalid_repo_entries_text") + "\n" + "\n".join(invalid))
         if not repo_urls:
-            QMessageBox.warning(self, "Nenhum Alvo", "Forneça URLs válidas.")
+            QMessageBox.warning(self, T("no_targets_title"), T("no_repo_targets_text"))
             self._set_ui_for_analysis(False)
             return
 
-        if not self._check_rate_limit_before_scan(len(repo_urls)):
+        remote_count = sum(1 for url in repo_urls if url.startswith(REMOTE_REPO_PREFIXES))
+        if remote_count and not self._check_rate_limit_before_scan(remote_count):
             self._set_ui_for_analysis(False)
             return
 
@@ -1208,7 +1200,7 @@ class VtotalscanGUI(QMainWindow):
         self.repo_progress_bar.setRange(0, 0)
         self.repo_progress_bar.setFormat("Analisando repositórios...")
         
-        self.repo_thread = RepoAnalysisWorker(repo_urls, save_path)
+        self.repo_thread = RepoAnalysisWorker(repo_urls, save_path, include_low_confidence=self.chk_paranoid.isChecked())
         self.btn_cancel_repo_scan.clicked.connect(self.repo_thread.requestInterruption)
         self.repo_thread.log_message.connect(self.log)
         self.repo_thread.finished.connect(self.on_analysis_finished)
@@ -1254,7 +1246,7 @@ class VtotalscanGUI(QMainWindow):
 
         if invalid_entries:
             QMessageBox.warning(self, "Itens Inválidos", 
-                                f"Os seguintes itens não são arquivos locais válidos e foram ignorados:\n\n" + 
+                                "Os seguintes itens não são arquivos locais válidos e foram ignorados:\n\n" + 
                                 "\n".join(invalid_entries))
 
         if not valid_files:
@@ -1313,14 +1305,16 @@ class VtotalscanGUI(QMainWindow):
             
             if results:
                 if 'ips' in results or 'urls' in results: self.last_ioc_results = results
-                elif 'repositories' in results: self.last_repo_results = results
+                elif 'repositories' in results:
+                    self.last_repo_results = results
+                    findings_count, review_count = self.results_panel.show_repo_results(results)
+                    self.log(T("repo_findings_logged", findings=findings_count, review=review_count))
+                    self.tab_view_results.setCurrentWidget(self.results_panel)
                 elif 'files' in results: self.last_file_results = results
             
             if any([self.last_ioc_results, self.last_file_results, self.last_repo_results]):
                 self.btn_ai_summary.setEnabled(True)
                 self.btn_ai_summary_pdf.setEnabled(True)
-                self.btn_ai_summary.setStyleSheet(self.STYLE_AI_BUTTON_ACTIVE)
-                self.btn_ai_summary_pdf.setStyleSheet(self.STYLE_AI_BUTTON_ACTIVE)
 
             self.log(f"Relatório salvo em: {filepath_or_error}")
 
@@ -1379,8 +1373,6 @@ class VtotalscanGUI(QMainWindow):
         }
         self.btn_ai_summary.setEnabled(False)
         self.btn_ai_summary_pdf.setEnabled(False)
-        self.btn_ai_summary.setStyleSheet(self.STYLE_AI_BUTTON_INACTIVE)
-        self.btn_ai_summary_pdf.setStyleSheet(self.STYLE_AI_BUTTON_INACTIVE)
         
         self.ai_summary_box.setPlainText("Analisando com IA..." if not generate_pdf else "Gerando PDF com IA...")
         
@@ -1396,11 +1388,9 @@ class VtotalscanGUI(QMainWindow):
 
     def on_ai_finished_text(self, summary: str) -> None:
         self.ai_summary_box.setPlainText(summary)
-        self.tab_view_results.setCurrentIndex(1)
+        self.tab_view_results.setCurrentWidget(self.ai_summary_box)
         self.btn_ai_summary.setEnabled(True)
         self.btn_ai_summary_pdf.setEnabled(True)
-        self.btn_ai_summary.setStyleSheet(self.STYLE_AI_BUTTON_ACTIVE)
-        self.btn_ai_summary_pdf.setStyleSheet(self.STYLE_AI_BUTTON_ACTIVE)
 
     def on_ai_finished_pdf(self, summary: str, filepath: str) -> None:
         try:
@@ -1417,15 +1407,13 @@ class VtotalscanGUI(QMainWindow):
             msg_box.setText(f"<p>PDF gerado!</p><p>Salvo em:<br><a href='{Path(filepath).as_uri()}'>{filepath}</a></p>")
             msg_box.exec()
             self.ai_summary_box.setPlainText(summary)
-            self.tab_view_results.setCurrentIndex(1)
+            self.tab_view_results.setCurrentWidget(self.ai_summary_box)
         except Exception as e:
             logging.error(f"Falha ao gerar o relatório em PDF: {e}", exc_info=True)
             QMessageBox.critical(self, "Erro", f"Ocorreu um erro ao gerar o relatório em PDF:\n{e}")
         finally:
             self.btn_ai_summary.setEnabled(True)
             self.btn_ai_summary_pdf.setEnabled(True)
-            self.btn_ai_summary.setStyleSheet(self.STYLE_AI_BUTTON_ACTIVE)
-            self.btn_ai_summary_pdf.setStyleSheet(self.STYLE_AI_BUTTON_ACTIVE)
 
 def main():
     """Função principal para iniciar a aplicação GUI."""
@@ -1440,24 +1428,9 @@ def main():
     
     app.setWindowIcon(QIcon(resource_path("threatlogo.ico")))
 
-    app.setStyle("Fusion")
-    palette = QPalette()
-    palette.setColor(QPalette.Window, QColor(30, 33, 40))
-    palette.setColor(QPalette.WindowText, QColor(232, 234, 237))
-    palette.setColor(QPalette.Base, QColor(26, 29, 35))
-    palette.setColor(QPalette.AlternateBase, QColor(37, 40, 48))
-    palette.setColor(QPalette.ToolTipBase, QColor(46, 50, 58))
-    palette.setColor(QPalette.ToolTipText, QColor(232, 234, 237))
-    palette.setColor(QPalette.Text, QColor(232, 234, 237))
-    palette.setColor(QPalette.Button, QColor(58, 63, 71))
-    palette.setColor(QPalette.ButtonText, QColor(232, 234, 237))
-    palette.setColor(QPalette.BrightText, QColor(91, 155, 213))
-    palette.setColor(QPalette.Link, QColor(91, 155, 213))
-    palette.setColor(QPalette.Highlight, QColor(91, 155, 213))
-    palette.setColor(QPalette.HighlightedText, QColor(255, 255, 255))
-    app.setPalette(palette)
-    app.setStyleSheet(APP_STYLESHEET)
+    apply_theme(app)
     gui = VtotalscanGUI()
+    gui.resize(1200, 840)
     gui.show()
     sys.exit(app.exec())
 

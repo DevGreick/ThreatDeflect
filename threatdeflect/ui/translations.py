@@ -5,7 +5,6 @@ import os
 import configparser
 import logging
 import locale 
-from pathlib import Path
 from typing import Dict, Any
 
 from threatdeflect.utils.utils import get_config_path, resource_path

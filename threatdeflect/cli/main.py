@@ -1,12 +1,12 @@
 # main.py
 
 import logging
+from importlib.metadata import PackageNotFoundError, version as pkg_version
 import configparser
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from textwrap import dedent
 import sys  # ADICIONADO
-import os   # ADICIONADO
 
 import typer
 from rich.console import Console
@@ -16,6 +16,7 @@ from rich.table import Table
 
 from threatdeflect.core import engine
 from threatdeflect.core.engine import AnalysisError, NoValidTargetsError
+from threatdeflect.core.sarif import write_sarif
 from threatdeflect.utils.utils import (
     is_file_writable, parse_repo_urls, get_config_path, get_log_path, get_secret, set_secret, secret_env_name,
 )
@@ -180,6 +181,9 @@ repo_examples = dedent(f"""
 
       [cyan]# {T('cli_repo_example4_desc')}[/cyan]
       [green]$ threatdeflect repo . --fail-on high[/green]
+
+      [cyan]# {T('cli_repo_example5_desc')}[/cyan]
+      [green]$ threatdeflect repo . --sarif threatdeflect.sarif[/green]
 """)
 
 config_examples = dedent(f"""
@@ -202,14 +206,16 @@ config_examples = dedent(f"""
 """)
 
 
+def _package_version() -> str:
+    try:
+        return pkg_version("threatdeflect")
+    except PackageNotFoundError:
+        return "dev"
+
+
 def _version_callback(value: bool) -> None:
     if value:
-        try:
-            from importlib.metadata import version as pkg_version, PackageNotFoundError
-            ver = pkg_version("threatdeflect")
-        except PackageNotFoundError:
-            ver = "dev"
-        typer.echo(f"ThreatDeflect {ver}")
+        typer.echo(f"ThreatDeflect {_package_version()}")
         raise typer.Exit()
 
 app = typer.Typer(
@@ -436,6 +442,11 @@ def analyze_repos(
         "none", "--fail-on",
         help=T('cli_repo_option_fail_on_help')
     ),
+    sarif: Optional[Path] = typer.Option(
+        None, "--sarif",
+        help=T('cli_repo_option_sarif_help'),
+        writable=True, dir_okay=False
+    ),
 ) -> None:
     fail_on_key = fail_on.strip().lower()
     if fail_on_key != "none" and fail_on_key not in FAIL_ON_LEVELS:
@@ -461,6 +472,14 @@ def analyze_repos(
         console.print(f"\n[bold green]{T('cli_analysis_success')}[/]")
         console.print(f"{T('cli_report_saved_to')} [link=file://{output.resolve()}]{output}[/link]")
         worst_rank = _print_repo_summary(results or {})
+
+        if sarif is not None:
+            try:
+                write_sarif(results or {}, sarif, _package_version())
+            except OSError as exc:
+                console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_sarif_write_failed', error=escape(str(exc)))}")
+                raise typer.Exit(code=1)
+            console.print(f"{T('cli_sarif_saved_to')} {escape(str(sarif))}")
 
         if ai_model and results:
             with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=ai_model)}...", spinner="moon"):

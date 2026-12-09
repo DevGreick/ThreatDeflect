@@ -39,9 +39,11 @@
 ## What it does
 
 - **IOC analysis** via VirusTotal, AbuseIPDB, Shodan, URLHaus
-- **Repository scanning** on GitHub/GitLab (secrets, backdoors, malicious dependencies)
+- **Repository scanning** on GitHub/GitLab and local folders (secrets, backdoors, malicious dependencies)
+- **Fewer false positives**: every finding gets a confidence score, and doubtful ones go to review instead of raising an alert
+- **CI ready**: `--fail-on` gates the pipeline and `--sarif` sends findings to GitHub code scanning
 - **File reputation** by SHA256 hash
-- **46 detection rules** for secrets, crypto miners, SSRF, reverse shells and more
+- **61 detection rules** for secrets, crypto miners, SSRF, reverse shells and more
 - **High-performance Rust engine** via PyO3
 - **Local AI** with Ollama (no data leaves your machine)
 - **GUI + CLI** bilingual (PT-BR / EN-US)

@@ -39,9 +39,11 @@
 ## O que faz
 
 - **Análise de IOCs** via VirusTotal, AbuseIPDB, Shodan, URLHaus
-- **Varredura de repositórios** GitHub/GitLab (segredos, backdoors, dependências maliciosas)
+- **Varredura de repositórios** GitHub/GitLab e de pastas locais (segredos, backdoors, dependências maliciosas)
+- **Menos falso positivo**: cada achado recebe uma nota de confiança, e o que é duvidoso vai para revisão em vez de virar alerta
+- **Pronto para CI**: `--fail-on` barra o pipeline e `--sarif` envia os achados ao GitHub Code Scanning
 - **Reputação de arquivos** por hash SHA256
-- **46 regras de detecção** para segredos, crypto miners, SSRF, reverse shells e mais
+- **61 regras de detecção** para segredos, crypto miners, SSRF, reverse shells e mais
 - **Rust engine** de alta performance via PyO3
 - **IA local** com Ollama (nenhum dado sai da sua máquina)
 - **GUI + CLI** bilíngues (PT-BR / EN-US)
@@ -120,7 +122,7 @@ threatdeflect config set github      SEU_TOKEN
 threatdeflect config set gitlab      SEU_TOKEN
 ```
 
-**Ou via GUI:** Configurações → aba "API Keys" → cole as chaves nos campos correspondentes.
+**Ou via GUI:** Configurações → aba "Chaves de API" → cole as chaves nos campos correspondentes.
 
 As chaves ficam armazenadas no keyring do sistema operacional (Windows Credential Locker, macOS Keychain, Linux Secret Service).
 

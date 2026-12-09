@@ -120,7 +120,7 @@ Clique em **Configurações**, no canto superior direito.
 
 | Aba | Conteúdo |
 |-----|----------|
-| **Geral** | Caminho dos logs, idioma (PT-BR / EN-US) e limpeza do cache de análise |
+| **Geral** | Caminho dos logs, idioma (PT-BR / EN-US), limpeza do cache de análise e **Remover Chaves e Dados**, que apaga as chaves e os dados locais e fecha o programa |
 | **Chaves de API** | VirusTotal, AbuseIPDB, URLHaus, Shodan, MalwareBazaar, GitHub e GitLab |
 | **Ollama** | Endpoint do Ollama e teste de conexão |
 | **Sobre** | Versão, autor e licença |

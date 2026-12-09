@@ -120,7 +120,7 @@ Click **Settings** in the top-right corner.
 
 | Tab | Contents |
 |-----|----------|
-| **General** | Log path, language (PT-BR / EN-US), and analysis cache cleanup |
+| **General** | Log path, language (PT-BR / EN-US), analysis cache cleanup, and **Remove Keys and Data**, which deletes the keys and local data and closes the program |
 | **API Keys** | VirusTotal, AbuseIPDB, URLHaus, Shodan, MalwareBazaar, GitHub, and GitLab |
 | **Ollama** | Ollama endpoint and connection test |
 | **About** | Version, author, and license |

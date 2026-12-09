@@ -6,7 +6,6 @@ import re
 import shlex
 import sys
 import tempfile
-import time
 import configparser
 from pathlib import Path
 from typing import List, Set, Tuple, Any, Dict, Optional
@@ -47,7 +46,7 @@ def set_secret(key_name: str, value: str) -> bool:
         logging.error("Não foi possível salvar '%s' no keyring do sistema (%s).", key_name, type(exc).__name__)
         return False
 
-def get_config_path() -> Path:
+def get_config_dir(create: bool = True) -> Path:
     app_name = "ThreatDeflect"
     config_dir: Path
 
@@ -60,9 +59,14 @@ def get_config_path() -> Path:
     else:
         home = Path.home()
         config_dir = home.joinpath(".config", app_name)
-    
-    config_dir.mkdir(parents=True, exist_ok=True)
-    return config_dir.joinpath("settings.ini")
+
+    if create:
+        config_dir.mkdir(parents=True, exist_ok=True)
+    return config_dir
+
+
+def get_config_path() -> Path:
+    return get_config_dir().joinpath("settings.ini")
 
 def get_log_path() -> Path:
     config_path = get_config_path()

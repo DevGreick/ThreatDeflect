@@ -199,3 +199,29 @@ Depois de instalar, configure pelo menos a chave do **VirusTotal**:
     Na primeira abertura, a tela de boas-vindas já pede a chave. Depois, ela fica em **Configurações**, na aba **Chaves de API**.
 
 Veja o [Guia de APIs](api-configuration.md) para obter as chaves.
+
+---
+
+## Desinstalação
+
+Antes de remover o programa, apague as chaves de API e os dados locais:
+
+=== "CLI"
+
+    ```bash
+    threatdeflect config reset
+    ```
+
+=== "GUI"
+
+    Em **Configurações**, aba **Geral**, clique em **Remover Chaves e Dados**. O programa fecha em seguida.
+
+Depois, apague o executável ou rode `uv tool uninstall threatdeflect` (ou `pipx uninstall threatdeflect`). Os relatórios Excel e PDF não são apagados.
+
+Se o programa já foi removido, apague à mão:
+
+| Item | Onde |
+|------|------|
+| Chaves de API | Keyring do sistema, com o nome `vtotalscan` |
+| Configurações e cache | `~/.config/ThreatDeflect` (Linux), `~/Library/Application Support/ThreatDeflect` (macOS), `%APPDATA%\ThreatDeflect` (Windows) |
+| Log | `~/threatdeflect.log` |

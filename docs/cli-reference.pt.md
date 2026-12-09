@@ -156,6 +156,7 @@ Gerenciamento de configurações.
 | `config set-log-path CAMINHO` | Define o caminho do log | `config set-log-path /var/log/td.log` |
 | `config set-lang IDIOMA` | Define o idioma | `config set-lang en_us` |
 | `config show` | Mostra configurações, status das chaves e modelos do Ollama | `config show` |
+| `config reset` | Apaga as chaves do keyring, as configurações, o cache e o log. Use antes de desinstalar; `--yes` pula a confirmação | `config reset` |
 
 ### Serviços disponíveis
 

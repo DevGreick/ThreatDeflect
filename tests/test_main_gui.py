@@ -279,3 +279,71 @@ def test_update_in_frozen_build_downloads_with_digest(qtbot, app, monkeypatch):
     worker.assert_called_once_with(asset["browser_download_url"], asset["name"], asset["digest"])
     app.download_progress.close()
 
+
+def _find_button(dialog, text):
+    return next(button for button in dialog.findChildren(QPushButton) if button.text() == text)
+
+
+def test_reset_data_button_removes_and_closes_dialog(qtbot, monkeypatch):
+    from threatdeflect.ui import main_gui
+    from threatdeflect.utils.reset import ResetReport
+    reset = MagicMock(return_value=ResetReport())
+    monkeypatch.setattr(main_gui, "reset_local_data", reset)
+    monkeypatch.setattr(main_gui.QMessageBox, "question", MagicMock(return_value=QMessageBox.Yes))
+    info = MagicMock()
+    monkeypatch.setattr(main_gui.QMessageBox, "information", info)
+    dialog = SettingsDialog()
+    qtbot.addWidget(dialog)
+    qtbot.mouseClick(_find_button(dialog, T("reset_data_button")), Qt.LeftButton)
+    reset.assert_called_once_with()
+    info.assert_called_once()
+    assert dialog.data_removed
+    assert dialog.result() == main_gui.QDialog.Rejected
+
+
+def test_reset_data_button_cancel_keeps_everything(qtbot, monkeypatch):
+    from threatdeflect.ui import main_gui
+    reset = MagicMock()
+    monkeypatch.setattr(main_gui, "reset_local_data", reset)
+    monkeypatch.setattr(main_gui.QMessageBox, "question", MagicMock(return_value=QMessageBox.No))
+    dialog = SettingsDialog()
+    qtbot.addWidget(dialog)
+    qtbot.mouseClick(_find_button(dialog, T("reset_data_button")), Qt.LeftButton)
+    reset.assert_not_called()
+    assert not dialog.data_removed
+
+
+def test_reset_data_partial_failure_lists_pending_items(qtbot, monkeypatch):
+    from threatdeflect.ui import main_gui
+    from threatdeflect.utils.reset import ResetReport
+    report = ResetReport(keys_failed=["github_api_key"])
+    monkeypatch.setattr(main_gui, "reset_local_data", MagicMock(return_value=report))
+    monkeypatch.setattr(main_gui.QMessageBox, "question", MagicMock(return_value=QMessageBox.Yes))
+    warning = MagicMock()
+    monkeypatch.setattr(main_gui.QMessageBox, "warning", warning)
+    dialog = SettingsDialog()
+    qtbot.addWidget(dialog)
+    qtbot.mouseClick(_find_button(dialog, T("reset_data_button")), Qt.LeftButton)
+    assert "github_api_key" in warning.call_args.args[2]
+    assert dialog.data_removed
+
+
+def test_open_settings_closes_window_after_reset(app, monkeypatch):
+    from threatdeflect.ui import main_gui
+
+    class RemovedDialog:
+        def __init__(self, parent=None):
+            self.data_removed = True
+
+        def exec(self):
+            return 0
+
+    monkeypatch.setattr(main_gui, "SettingsDialog", RemovedDialog)
+    close = MagicMock()
+    reload_models = MagicMock()
+    monkeypatch.setattr(app, "close", close)
+    monkeypatch.setattr(app, "load_models_async", reload_models)
+    app.open_settings_window()
+    close.assert_called_once_with()
+    reload_models.assert_not_called()
+

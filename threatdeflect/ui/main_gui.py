@@ -37,6 +37,7 @@ from threatdeflect.ui.translations import T
 from threatdeflect.ui.theme import CYAN_SOFT, apply_theme, display_font, label_font, mono_font, repolish
 from threatdeflect.ui.widgets import GlitchTitle, PulseDot, ResultsPanel
 from threatdeflect.core.cache_manager import clear_all_caches
+from threatdeflect.utils.reset import reset_local_data
 from threatdeflect.utils.utils import (
     parse_targets, resource_path, parse_repo_urls,
     is_file_writable, get_config_path, create_updater_script,
@@ -295,7 +296,8 @@ class SettingsDialog(QDialog):
         self.setModal(True)
         self.setMinimumWidth(500)
         self.language_changed = False
-        
+        self.data_removed = False
+
         main_layout = QVBoxLayout(self)
         self.tab_widget = QTabWidget()
         
@@ -368,10 +370,37 @@ class SettingsDialog(QDialog):
         btn_clear_cache.setProperty("variant", "danger")
         btn_clear_cache.setToolTip(T("tooltip_clear_cache"))
         btn_clear_cache.clicked.connect(self._prompt_and_clear_cache)
-        
-        layout.addRow(QLabel(T("maintenance_actions_label")), btn_clear_cache)
-        
+
+        btn_reset_data = QPushButton(T("reset_data_button"))
+        btn_reset_data.setProperty("variant", "danger")
+        btn_reset_data.clicked.connect(self._prompt_and_reset_data)
+
+        maintenance_layout = QVBoxLayout()
+        maintenance_layout.addWidget(btn_clear_cache)
+        maintenance_layout.addWidget(btn_reset_data)
+        layout.addRow(QLabel(T("maintenance_actions_label")), maintenance_layout)
+
         return general_tab
+
+    def _prompt_and_reset_data(self) -> None:
+        reply = QMessageBox.question(
+            self, T("reset_data_title"), T("reset_data_confirm_text"),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+
+        self.setCursor(Qt.WaitCursor)
+        report = reset_local_data()
+        self.unsetCursor()
+
+        pending = [*report.keys_failed, *(str(path) for path in report.paths_failed), *(str(path) for path in report.paths_kept)]
+        if pending:
+            QMessageBox.warning(self, T("reset_data_title"), T("reset_data_partial_text", items="\n".join(pending)))
+        else:
+            QMessageBox.information(self, T("reset_data_title"), T("reset_data_done_text"))
+        self.data_removed = True
+        self.reject()
 
     def _prompt_and_clear_cache(self) -> None:
         reply = QMessageBox.question(self,
@@ -869,7 +898,12 @@ class VtotalscanGUI(QMainWindow):
         self.statusBar().showMessage(" | ".join(status_parts) or "Não foi possível buscar dados de uso. Verifique as chaves de API.")
 
     def open_settings_window(self) -> None:
-        if SettingsDialog(self).exec():
+        dialog = SettingsDialog(self)
+        accepted = dialog.exec()
+        if dialog.data_removed:
+            self.close()
+            return
+        if accepted:
             self.load_models_async()
             self._update_api_usage()
 

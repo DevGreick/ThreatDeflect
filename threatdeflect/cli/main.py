@@ -17,6 +17,7 @@ from rich.table import Table
 from threatdeflect.core import engine
 from threatdeflect.core.engine import AnalysisError, NoValidTargetsError
 from threatdeflect.core.sarif import write_sarif
+from threatdeflect.utils.reset import reset_local_data
 from threatdeflect.utils.utils import (
     is_file_writable, parse_repo_urls, get_config_path, get_log_path, get_secret, set_secret, secret_env_name,
 )
@@ -203,6 +204,9 @@ config_examples = dedent(f"""
 
       [cyan]# {T('cli_config_example5_desc')}[/cyan]
       [green]$ threatdeflect config show[/green]
+
+      [cyan]# {T('cli_config_example6_desc')}[/cyan]
+      [green]$ threatdeflect config reset[/green]
 """)
 
 
@@ -626,6 +630,43 @@ def show_config():
     table.add_row(T('cli_ollama_available_models'), models_str)
     
     console.print(table)
+
+
+@config_app.command("reset", help=T('cli_config_reset_help'))
+def reset_config(
+    yes: bool = typer.Option(False, "--yes", "-y", help=T('cli_config_reset_option_yes_help')),
+) -> None:
+    if not yes and not typer.confirm(T('cli_config_reset_confirm'), default=False):
+        console.print(T('cli_config_reset_cancelled'))
+        raise typer.Exit(code=1)
+
+    report = reset_local_data()
+    services = {key_name: service for service, key_name in KEYRING_MAP.items()}
+
+    if not report.keyring_available:
+        console.print(f"[yellow]{T('cli_config_reset_keyring_unavailable')}[/yellow]")
+    elif report.keys_removed:
+        names = ", ".join(services.get(key_name, key_name) for key_name in report.keys_removed)
+        console.print(f"[bold green]{T('cli_success_prefix')}[/] {T('cli_config_reset_keys_removed', services=names)}")
+    elif not report.keys_failed:
+        console.print(T('cli_config_reset_no_keys'))
+
+    if report.keys_failed:
+        names = ", ".join(services.get(key_name, key_name) for key_name in report.keys_failed)
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_config_reset_keys_failed', services=names)}")
+
+    for path in report.paths_removed:
+        console.print(T('cli_config_reset_path_removed', path=escape(str(path))))
+    for path in report.paths_kept:
+        console.print(f"[yellow]{T('cli_config_reset_path_kept', path=escape(str(path)))}[/yellow]")
+    for path in report.paths_failed:
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_config_reset_path_failed', path=escape(str(path)))}")
+    if report.env_keys:
+        console.print(f"[yellow]{T('cli_config_reset_env_vars', names=', '.join(report.env_keys))}[/yellow]")
+
+    if not report.ok:
+        raise typer.Exit(code=1)
+    console.print(f"\n{T('cli_config_reset_done')}")
 
 
 if __name__ == "__main__":

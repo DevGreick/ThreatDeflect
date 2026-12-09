@@ -156,6 +156,7 @@ Settings management.
 | `config set-log-path PATH` | Sets the log file path | `config set-log-path /var/log/td.log` |
 | `config set-lang LANG` | Sets the language | `config set-lang en_us` |
 | `config show` | Shows settings, API key status, and Ollama models | `config show` |
+| `config reset` | Deletes the keyring keys, settings, cache, and log. Use it before uninstalling; `--yes` skips the prompt | `config reset` |
 
 ### Available Services
 

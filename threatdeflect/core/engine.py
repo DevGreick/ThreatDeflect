@@ -3,9 +3,17 @@ import os
 import re
 from pathlib import Path
 from typing import List, Dict, Any, Callable, Optional
-from concurrent.futures import ThreadPoolExecutor, as_completed, Future
+from concurrent.futures import Future
 
 from threatdeflect.api.api_client import ApiClient
+from threatdeflect.core.cancellation import (
+    CancelCheck,
+    InterruptedException,
+    cancellable_executor,
+    iter_completed,
+    raise_if_cancelled,
+    run_cancellable,
+)
 from threatdeflect.core.report_generator import ReportGenerator
 from threatdeflect.core.repository_analyzer import RepositoryAnalyzer
 from threatdeflect.utils.utils import parse_targets, calculate_sha256
@@ -21,9 +29,6 @@ class AnalysisError(Exception):
 class NoValidTargetsError(AnalysisError):
     pass
 
-class InterruptedException(Exception):
-    pass
-
 def _log_message(message: str, log_callback: LogCallback) -> None:
     if log_callback:
         log_callback(message)
@@ -33,7 +38,8 @@ def run_ioc_analysis(
     targets_text: str,
     output_path: Path,
     log_callback: LogCallback = None,
-    progress_callback: ProgressCallback = None
+    progress_callback: ProgressCallback = None,
+    cancel_check: CancelCheck = None,
 ) -> Dict[str, Any]:
     api_client = ApiClient()
     ips, urls = parse_targets(targets_text)
@@ -49,45 +55,37 @@ def run_ioc_analysis(
         progress_callback(0, total_targets)
 
     try:
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        raise_if_cancelled(cancel_check)
+        with cancellable_executor(max_workers=10) as executor:
             if ips:
                 _log_message(f"Enviando {len(ips)} IPs...", log_callback)
                 future_to_ip: Dict[Future[Any], str] = {executor.submit(api_client.check_ip_multi, ip): ip for ip in ips}
-                try:
-                    for future in as_completed(future_to_ip):
-                        ip = future_to_ip[future]
-                        try:
-                            all_ip_results[ip] = future.result()
-                            _log_message(f"Resultados IP {ip} recebidos.", log_callback)
-                        except Exception as exc:
-                            logging.error(f"Erro no IP {ip}: {exc}")
-                        processed_count += 1
-                        if progress_callback:
-                            progress_callback(processed_count, total_targets)
-                except InterruptedException:
-                    # NOTE: future.cancel() only prevents queued futures from starting;
-                    # already-running futures will complete in the background.
-                    for future in future_to_ip: future.cancel()
-                    raise
+                for future in iter_completed(future_to_ip, cancel_check):
+                    ip = future_to_ip[future]
+                    try:
+                        all_ip_results[ip] = future.result()
+                        _log_message(f"Resultados IP {ip} recebidos.", log_callback)
+                    except Exception as exc:
+                        logging.error(f"Erro no IP {ip}: {exc}")
+                    processed_count += 1
+                    if progress_callback:
+                        progress_callback(processed_count, total_targets)
 
             if urls:
                 _log_message(f"Enviando {len(urls)} URLs...", log_callback)
                 future_to_url: Dict[Future[Any], str] = {executor.submit(api_client.check_url_multi, url): url for url in urls}
-                try:
-                    for future in as_completed(future_to_url):
-                        url = future_to_url[future]
-                        try:
-                            all_url_results[url] = future.result()
-                            _log_message(f"Resultados URL {url} recebidos.", log_callback)
-                        except Exception as exc:
-                            logging.error(f"Erro na URL {url}: {exc}")
-                        processed_count += 1
-                        if progress_callback:
-                            progress_callback(processed_count, total_targets)
-                except InterruptedException:
-                    for future in future_to_url: future.cancel()
-                    raise
+                for future in iter_completed(future_to_url, cancel_check):
+                    url = future_to_url[future]
+                    try:
+                        all_url_results[url] = future.result()
+                        _log_message(f"Resultados URL {url} recebidos.", log_callback)
+                    except Exception as exc:
+                        logging.error(f"Erro na URL {url}: {exc}")
+                    processed_count += 1
+                    if progress_callback:
+                        progress_callback(processed_count, total_targets)
 
+        raise_if_cancelled(cancel_check)
         results = {'ips': all_ip_results, 'urls': all_url_results}
         reporter = ReportGenerator(ip_results=all_ip_results, url_results=all_url_results)
         reporter.generate_excel(str(output_path))
@@ -130,6 +128,7 @@ def run_repo_analysis(
     log_callback: LogCallback = None,
     progress_callback: ProgressCallback = None,
     include_low_confidence: bool = False,
+    cancel_check: CancelCheck = None,
 ) -> Dict[str, Any]:
     try:
         api_client = ApiClient()
@@ -140,15 +139,17 @@ def run_repo_analysis(
             progress_callback(0, total_repos)
 
         for repo_url in repo_urls:
+            raise_if_cancelled(cancel_check)
             if progress_callback:
                 progress_callback(processed_count, total_repos)
 
             _log_message(f"Iniciando {repo_url}", log_callback)
             cache_manager = CacheManager(repo_url)
             cached_data = cache_manager.get_cached_results()
-            
+
             analyzer = RepositoryAnalyzer(
-                repo_url, api_client, log_callback, cached_data, include_low_confidence=include_low_confidence,
+                repo_url, api_client, log_callback, cached_data,
+                include_low_confidence=include_low_confidence, cancel_check=cancel_check,
             )
             
             try:
@@ -167,20 +168,22 @@ def run_repo_analysis(
         if progress_callback:
             progress_callback(processed_count, total_repos)
 
+        raise_if_cancelled(cancel_check)
         executive_summary = ""
         all_findings = [finding for repo in all_repo_results for finding in repo.get('findings', [])]
-        
+
         if all_findings:
             _log_message("Gerando Resumo Executivo...", log_callback)
             triage_prompt = build_triage_prompt(all_findings, ", ".join(repo_urls))
-            
-            available_models = api_client.get_local_models()
+
+            available_models = run_cancellable(cancel_check, api_client.get_local_models)
             if available_models and "erro" not in available_models[0].lower():
                 model = available_models[0]
-                executive_summary = api_client.get_ai_summary(model, triage_prompt)
+                executive_summary = run_cancellable(cancel_check, api_client.get_ai_summary, model, triage_prompt)
             else:
                 executive_summary = build_local_summary(all_repo_results)
 
+        raise_if_cancelled(cancel_check)
         results = {'repositories': all_repo_results, 'executive_summary': executive_summary}
         reporter = ReportGenerator(repo_results=all_repo_results, executive_summary=executive_summary)
         reporter.generate_excel(str(output_path))
@@ -196,7 +199,8 @@ def run_file_analysis(
     file_paths: List[str],
     output_path: Path,
     log_callback: LogCallback = None,
-    progress_callback: ProgressCallback = None
+    progress_callback: ProgressCallback = None,
+    cancel_check: CancelCheck = None,
 ) -> Dict[str, Any]:
     try:
         api_client = ApiClient()
@@ -207,6 +211,7 @@ def run_file_analysis(
 
         hash_to_filename: Dict[str, str] = {}
         for f_path in file_paths:
+            raise_if_cancelled(cancel_check)
             file_hash = calculate_sha256(f_path)
             if file_hash:
                 hash_to_filename[file_hash] = os.path.basename(f_path)
@@ -218,28 +223,25 @@ def run_file_analysis(
 
         processed_count = 0
         total_hashes = len(hash_to_filename)
-        with ThreadPoolExecutor(max_workers=5) as executor:
+        with cancellable_executor(max_workers=5) as executor:
             future_to_hash: Dict[Future[Any], str] = {
                 executor.submit(api_client.check_file_multi, f_hash): f_hash
                 for f_hash in hash_to_filename
             }
-            try:
-                for future in as_completed(future_to_hash):
-                    f_hash = future_to_hash[future]
-                    filename = hash_to_filename[f_hash]
-                    try:
-                        result = future.result()
-                        result['filename'] = filename
-                        all_file_results[f_hash] = result
-                    except Exception as exc:
-                        logging.error(f"Erro arquivo {filename}: {exc}")
-                    processed_count += 1
-                    if progress_callback:
-                        progress_callback(processed_count, total_hashes)
-            except InterruptedException:
-                for future in future_to_hash: future.cancel()
-                raise
+            for future in iter_completed(future_to_hash, cancel_check):
+                f_hash = future_to_hash[future]
+                filename = hash_to_filename[f_hash]
+                try:
+                    result = future.result()
+                    result['filename'] = filename
+                    all_file_results[f_hash] = result
+                except Exception as exc:
+                    logging.error(f"Erro arquivo {filename}: {exc}")
+                processed_count += 1
+                if progress_callback:
+                    progress_callback(processed_count, total_hashes)
 
+        raise_if_cancelled(cancel_check)
         results = {'files': all_file_results}
         reporter = ReportGenerator(file_results=all_file_results)
         reporter.generate_excel(str(output_path))

@@ -31,6 +31,8 @@
     "clear_repos_button": "Clear",
     "analyze_repos_button": "Analyze Repositories",
     "cancel_button": "Cancel",
+    "cancelling_button": "Cancelling...",
+    "cancel_requested_log": "Cancellation requested. Stopping the analysis...",
     "ioc_input_label": "Enter Targets (IPs, URLs - one per line)",
     "import_targets_button": "Import from File",
     "check_file_reputation_button": "Check File Reputation",

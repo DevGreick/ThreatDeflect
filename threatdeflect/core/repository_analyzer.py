@@ -6,12 +6,18 @@ import os
 import posixpath
 import re
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import yaml
 
 from threatdeflect.api.api_client import ApiClient
+from threatdeflect.core.cancellation import (
+    CancelCheck,
+    cancellable_executor,
+    iter_completed,
+    raise_if_cancelled,
+    run_cancellable,
+)
 from threatdeflect.utils.utils import resource_path
 
 try:
@@ -145,9 +151,11 @@ class RepositoryAnalyzer:
         status_callback: Optional[Callable[[str], None]] = None,
         cached_data: Optional[Dict[str, Any]] = None,
         include_low_confidence: bool = False,
+        cancel_check: CancelCheck = None,
     ) -> None:
         self.repo_url = repo_url
         self.api_client = api_client
+        self.cancel_check = cancel_check
         self.results: Dict[str, Any] = {
             "url": repo_url, "risk_score": 0, "findings": [], "review": [], "notes": [],
             "dependencies": {}, "extracted_iocs": [], "stats": {},
@@ -610,12 +618,12 @@ class RepositoryAnalyzer:
 
         self._update_status(f"Analisando vulnerabilidades em {len(all_deps)} dependencias...")
 
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        with cancellable_executor(max_workers=10) as executor:
             future_to_dep = {executor.submit(self.api_client.check_package_vulnerability, d['pkg'], d['eco'], d['version']): d for d in all_deps}
-            for future in as_completed(future_to_dep):
+            for future in iter_completed(future_to_dep, self.cancel_check):
                 dep_info = future_to_dep[future]
                 try:
-                    if vulns := future.result(timeout=30):
+                    if vulns := future.result():
                         mal_ids = [v.get('id', 'N/A') for v in vulns if v.get('id', '').startswith('MAL-')]
                         vuln_ids = [v.get('id', 'N/A') for v in vulns if not v.get('id', '').startswith('MAL-')]
                         if mal_ids:
@@ -645,12 +653,12 @@ class RepositoryAnalyzer:
         def _check_single_ioc(url: str) -> Tuple[str, Dict[str, Any]]:
             return url, {"virustotal": self.api_client.check_url(url), "urlhaus": self.api_client.check_url_urlhaus(url)}
 
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        with cancellable_executor(max_workers=10) as executor:
             future_to_url = {executor.submit(_check_single_ioc, url): url for url in urls_to_check}
-            for completed, future in enumerate(as_completed(future_to_url), 1):
+            for completed, future in enumerate(iter_completed(future_to_url, self.cancel_check), 1):
                 url = future_to_url[future]
                 try:
-                    _, reputation_data = future.result(timeout=30)
+                    _, reputation_data = future.result()
                     url_reputation_map[url] = reputation_data
                 except Exception as exc:
                     logging.error(f"Erro ao verificar IOC {url}: {exc}")
@@ -701,7 +709,7 @@ class RepositoryAnalyzer:
         if not candidates:
             return
 
-        available_models = self.api_client.get_local_models()
+        available_models = run_cancellable(self.cancel_check, self.api_client.get_local_models)
         try:
             model_name = available_models[0] if available_models and "erro" not in str(available_models[0]).lower() else None
         except (IndexError, TypeError):
@@ -750,11 +758,11 @@ class RepositoryAnalyzer:
                 logging.warning(f"Falha de guardrail na IA para o arquivo {finding.get('file')}: {e}")
                 return finding, "FALHA", 0.5
 
-        with ThreadPoolExecutor(max_workers=3) as executor:
+        with cancellable_executor(max_workers=3) as executor:
             futures = [executor.submit(validate_single, f) for f in items_to_analyze]
-            for completed, future in enumerate(as_completed(futures), 1):
+            for completed, future in enumerate(iter_completed(futures, self.cancel_check), 1):
                 try:
-                    original_finding, verdict, ai_score = future.result(timeout=90)
+                    original_finding, verdict, ai_score = future.result()
                 except Exception as e:
                     logging.error(f"Erro na validacao IA: {e}")
                     continue
@@ -869,7 +877,7 @@ class RepositoryAnalyzer:
     def _list_files(self) -> Any:
         if self.local_root:
             return self._list_local_files()
-        files = self.api_client.list_repository_files(self.repo_url)
+        files = self.api_client.list_repository_files(self.repo_url, should_stop=self.cancel_check)
         if isinstance(files, list):
             ignore_entry = next((f for f in files if f.get("path") == IGNORE_FILE_NAME), None)
             if ignore_entry:
@@ -879,7 +887,7 @@ class RepositoryAnalyzer:
 
     def run_analysis(self) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         self._update_status(f"Iniciando: {os.path.basename(self.repo_url.rstrip('/'))}")
-        all_repo_files = self._list_files()
+        all_repo_files = run_cancellable(self.cancel_check, self._list_files)
         if isinstance(all_repo_files, dict) and 'error' in all_repo_files:
             self.results["error"] = all_repo_files.get('error')
             self._add_finding(f"Erro ao listar o repositório: {all_repo_files.get('error')}", self.repo_url, "Scan Error", severity="INFO")
@@ -928,12 +936,13 @@ class RepositoryAnalyzer:
             ):
                 files_to_inspect.append(file_info)
 
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        raise_if_cancelled(self.cancel_check)
+        with cancellable_executor(max_workers=10) as executor:
             future_to_file = {executor.submit(self._read_file, item): item for item in files_to_inspect}
-            for future in as_completed(future_to_file):
+            for future in iter_completed(future_to_file, self.cancel_check):
                 item = future_to_file[future]
                 try:
-                    content = future.result(timeout=30)
+                    content = future.result()
                     if not content:
                         continue
                     signals_before = len(self.signals)
@@ -967,11 +976,16 @@ class RepositoryAnalyzer:
             "files_cached": len(all_repo_files) - len(files_to_analyze),
         }
 
-        self._analyze_dependencies()
-        self._check_extracted_iocs_reputation()
-        self._escalate_install_hooks()
-        self._validate_findings_with_ai()
-        self._correlate_findings()
+        for phase in (
+            self._analyze_dependencies,
+            self._check_extracted_iocs_reputation,
+            self._escalate_install_hooks,
+            self._validate_findings_with_ai,
+            self._correlate_findings,
+        ):
+            raise_if_cancelled(self.cancel_check)
+            phase()
+        raise_if_cancelled(self.cancel_check)
 
         self._update_status("Finalizando analise...")
         for file, deps_list in self.results["dependencies"].items():

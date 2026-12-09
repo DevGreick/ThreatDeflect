@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import urlparse, quote, quote_plus
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Callable
 
 import requests
 
@@ -21,6 +21,12 @@ RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 REJECTED_KEY_ERRORS = ("Client Error 401", "Client Error 403")
 ABUSE_CH_UNKNOWN_KEY = "unknown_auth_key"
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+StopCheck = Optional[Callable[[], bool]]
+
+
+def _stop_requested(should_stop: StopCheck) -> bool:
+    return should_stop is not None and should_stop()
 
 class ApiClient:
     def __init__(self) -> None:
@@ -313,7 +319,9 @@ class ApiClient:
             })
         return all_files
 
-    def _list_github_files_via_contents(self, owner: str, repo: str, ref: str, subdirectory: str, headers: Dict[str, str]) -> List[Dict[str, Any]]:
+    def _list_github_files_via_contents(
+        self, owner: str, repo: str, ref: str, subdirectory: str, headers: Dict[str, str], should_stop: StopCheck = None,
+    ) -> List[Dict[str, Any]]:
         MAX_FILES = 5000
         MAX_DEPTH = 20
         all_files: List[Dict[str, Any]] = []
@@ -322,7 +330,7 @@ class ApiClient:
             params["ref"] = ref
 
         def get_content_recursively(path: str, depth: int = 0) -> None:
-            if depth > MAX_DEPTH or len(all_files) >= MAX_FILES:
+            if depth > MAX_DEPTH or len(all_files) >= MAX_FILES or _stop_requested(should_stop):
                 return
             api_url = f"https://api.github.com/repos/{owner}/{repo}/contents/{path}"
             contents = self._make_request('GET', api_url, headers=headers, params=params)
@@ -350,7 +358,7 @@ class ApiClient:
         get_content_recursively(subdirectory)
         return all_files
 
-    def list_repository_files(self, repo_url: str) -> List[Dict[str, Any]] | Dict[str, str]:
+    def list_repository_files(self, repo_url: str, should_stop: StopCheck = None) -> List[Dict[str, Any]] | Dict[str, str]:
         platform = self._get_platform_from_url(repo_url)
         parsed_url = urlparse(repo_url)
         path_parts = parsed_url.path.strip('/').split('/')
@@ -372,7 +380,7 @@ class ApiClient:
                 if tree_result is not None:
                     return tree_result
 
-            return self._list_github_files_via_contents(owner, repo, ref, subdirectory_path, headers)
+            return self._list_github_files_via_contents(owner, repo, ref, subdirectory_path, headers, should_stop)
             
         elif platform == 'gitlab':
             base_repo_path = "/".join(path_parts[:2])
@@ -390,7 +398,7 @@ class ApiClient:
             MAX_PAGES = 50
             MAX_FILES_GL = 5000
             all_files, page = [], 1
-            while page <= MAX_PAGES and len(all_files) < MAX_FILES_GL:
+            while page <= MAX_PAGES and len(all_files) < MAX_FILES_GL and not _stop_requested(should_stop):
                 params = {'recursive': True, 'per_page': 100, 'page': page}
                 if not (files := self._make_request('GET', api_url, headers=headers, params=params)): break
 

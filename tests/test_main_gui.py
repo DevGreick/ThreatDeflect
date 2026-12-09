@@ -1,10 +1,13 @@
 # tests/test_main_gui.py
 
+import threading
+import time
 from unittest.mock import patch, MagicMock
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QPushButton
 
+from threatdeflect.core.repository_analyzer import RepositoryAnalyzer
 from threatdeflect.ui.translations import T
 from threatdeflect.ui.main_gui import VtotalscanGUI, SettingsDialog
 
@@ -76,15 +79,17 @@ def test_start_file_analysis_button_flow(MockFileAnalysisWorker, qtbot, app, mon
 
 @patch('threatdeflect.ui.main_gui.RepoAnalysisWorker')
 def test_cancel_button_requests_interruption(MockRepoWorker, qtbot, app, monkeypatch, tmp_path):
-    """Testa se clicar no botão 'Cancelar' chama o método 'requestInterruption' do worker."""
     mock_worker_instance = MockRepoWorker.return_value
     monkeypatch.setattr('PySide6.QtWidgets.QFileDialog.getSaveFileName', lambda *a, **k: (str(tmp_path / "report.xlsx"), None))
-    
+
     app.repo_url_input.setPlainText("user/repo")
     qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
 
     qtbot.mouseClick(app.btn_cancel_repo_scan, Qt.LeftButton)
+    qtbot.mouseClick(app.btn_cancel_repo_scan, Qt.LeftButton)
     mock_worker_instance.requestInterruption.assert_called_once()
+    assert app.btn_cancel_repo_scan.text() == T("cancelling_button")
+    assert not app.btn_cancel_repo_scan.isEnabled()
 
 @patch('threatdeflect.ui.main_gui.get_secret', return_value=None)
 @patch('threatdeflect.ui.main_gui.ApiClient')
@@ -347,3 +352,90 @@ def test_open_settings_closes_window_after_reset(app, monkeypatch):
     close.assert_called_once_with()
     reload_models.assert_not_called()
 
+
+
+CANCEL_UI_DEADLINE = 2.0
+
+
+def _silence_dialogs(monkeypatch, report_path):
+    monkeypatch.setattr('PySide6.QtWidgets.QFileDialog.getSaveFileName', lambda *a, **k: (str(report_path), None))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QMessageBox, "critical", MagicMock())
+    monkeypatch.setattr(QMessageBox, "warning", MagicMock())
+
+
+def test_cancel_stops_running_repo_analysis(qtbot, app, monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for index in range(10):
+        (repo / f"module_{index}.py").write_text(f"value = {index}\n", encoding="utf-8")
+    release = threading.Event()
+    reading = threading.Event()
+
+    def slow_read(self, file_info):
+        reading.set()
+        release.wait(10)
+        return None
+
+    monkeypatch.setattr(RepositoryAnalyzer, "_read_file", slow_read)
+    cache = MagicMock()
+    cache.return_value.get_cached_results.return_value = {}
+    monkeypatch.setattr("threatdeflect.core.engine.CacheManager", cache)
+    monkeypatch.setattr("threatdeflect.core.engine.ApiClient", MagicMock)
+    _silence_dialogs(monkeypatch, tmp_path / "report.xlsx")
+
+    try:
+        app.repo_url_input.setPlainText(str(repo))
+        qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
+        assert reading.wait(5)
+
+        clicked_at = time.monotonic()
+        qtbot.mouseClick(app.btn_cancel_repo_scan, Qt.LeftButton)
+        assert app.btn_cancel_repo_scan.text() == T("cancelling_button")
+        assert not app.btn_cancel_repo_scan.isEnabled()
+
+        qtbot.waitUntil(app.btn_scan_repo.isEnabled, timeout=int(CANCEL_UI_DEADLINE * 1000))
+        assert time.monotonic() - clicked_at < CANCEL_UI_DEADLINE
+        assert app.repo_action_stack.currentIndex() == 0
+        assert app.btn_cancel_repo_scan.text() == T("cancel_button")
+        assert app.btn_cancel_repo_scan.isEnabled()
+        assert app.last_repo_results is None
+        cache.return_value.update_cache.assert_not_called()
+    finally:
+        release.set()
+        app.repo_thread.wait(5000)
+
+
+def test_cancel_stops_running_ioc_analysis(qtbot, app, monkeypatch, tmp_path):
+    release = threading.Event()
+    querying = threading.Event()
+
+    def slow_lookup(target):
+        querying.set()
+        release.wait(10)
+        return {}
+
+    client = MagicMock()
+    client.check_ip_multi.side_effect = slow_lookup
+    client.check_url_multi.side_effect = slow_lookup
+    monkeypatch.setattr("threatdeflect.core.engine.ApiClient", lambda: client)
+    _silence_dialogs(monkeypatch, tmp_path / "report.xlsx")
+
+    try:
+        app.text_area.setPlainText("8.8.8.8\n1.1.1.1")
+        qtbot.mouseClick(app.btn_scan_iocs, Qt.LeftButton)
+        assert querying.wait(5)
+
+        clicked_at = time.monotonic()
+        qtbot.mouseClick(app.btn_cancel_ioc_scan, Qt.LeftButton)
+        assert app.btn_cancel_ioc_scan.text() == T("cancelling_button")
+
+        qtbot.waitUntil(app.btn_scan_iocs.isEnabled, timeout=int(CANCEL_UI_DEADLINE * 1000))
+        assert time.monotonic() - clicked_at < CANCEL_UI_DEADLINE
+        assert app.ioc_action_stack.currentIndex() == 0
+        assert app.btn_cancel_ioc_scan.text() == T("cancel_button")
+        assert app.btn_cancel_ioc_scan.isEnabled()
+        assert app.last_ioc_results is None
+    finally:
+        release.set()
+        app.analysis_thread.wait(5000)

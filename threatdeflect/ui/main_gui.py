@@ -11,6 +11,7 @@ import hmac
 import re
 import tempfile
 import subprocess
+import threading
 from pathlib import Path
 from typing import Optional, Dict, Any, List, Tuple
 from urllib.parse import urlparse
@@ -158,7 +159,20 @@ class DownloadWorker(QThread):
             self.finished.emit(False, "", f"Erro inesperado: {e}")
 
 
-class AnalysisWorker(QThread):
+class CancellableWorker(QThread):
+    def __init__(self) -> None:
+        super().__init__()
+        self.cancel_event = threading.Event()
+
+    def requestInterruption(self) -> None:
+        self.cancel_event.set()
+        super().requestInterruption()
+
+    def is_cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+
+class AnalysisWorker(CancellableWorker):
     finished = Signal(bool, str)
     log_message = Signal(str)
     progress_update = Signal(int, int)
@@ -171,13 +185,12 @@ class AnalysisWorker(QThread):
 
     def run(self) -> None:
         try:
-            if self.isInterruptionRequested(): return
-            
             self.results = engine.run_ioc_analysis(
                 targets_text=self.text_to_analyze,
                 output_path=Path(self.filepath),
                 log_callback=self.log_message.emit,
-                progress_callback=self.handle_progress
+                progress_callback=self.handle_progress,
+                cancel_check=self.is_cancelled,
             )
             self.finished.emit(True, self.filepath)
         except InterruptedException:
@@ -188,14 +201,15 @@ class AnalysisWorker(QThread):
         except AnalysisError as e:
             logging.error(f"AnalysisWorker falhou: {e}", exc_info=True)
             self.finished.emit(False, str(e))
-    
-    def handle_progress(self, current: int, total: int):
-        if self.isInterruptionRequested():
-            raise InterruptedException("Cancelamento solicitado pelo usuário.")
-        self.progress_update.emit(current, total)
-    
+        except Exception as e:
+            logging.error("AnalysisWorker falhou de forma inesperada: %s", e, exc_info=True)
+            self.finished.emit(False, str(e))
 
-class RepoAnalysisWorker(QThread):
+    def handle_progress(self, current: int, total: int) -> None:
+        self.progress_update.emit(current, total)
+
+
+class RepoAnalysisWorker(CancellableWorker):
     finished = Signal(bool, str)
     log_message = Signal(str)
     progress_update = Signal(int, int)
@@ -209,14 +223,13 @@ class RepoAnalysisWorker(QThread):
 
     def run(self) -> None:
         try:
-            if self.isInterruptionRequested(): return
-
             self.results = engine.run_repo_analysis(
                 repo_urls=self.repo_urls,
                 output_path=Path(self.save_path),
                 log_callback=self.log_message.emit,
                 progress_callback=self.handle_progress,
                 include_low_confidence=self.include_low_confidence,
+                cancel_check=self.is_cancelled,
             )
             self.finished.emit(True, self.save_path)
         except InterruptedException:
@@ -225,14 +238,15 @@ class RepoAnalysisWorker(QThread):
         except AnalysisError as e:
             logging.error(f"RepoAnalysisWorker falhou: {e}", exc_info=True)
             self.finished.emit(False, str(e))
+        except Exception as e:
+            logging.error("RepoAnalysisWorker falhou de forma inesperada: %s", e, exc_info=True)
+            self.finished.emit(False, str(e))
 
-    def handle_progress(self, current: int, total: int):
-        if self.isInterruptionRequested():
-            raise InterruptedException("Cancelamento solicitado pelo usuário.")
+    def handle_progress(self, current: int, total: int) -> None:
         self.progress_update.emit(current, total)
 
 
-class FileAnalysisWorker(QThread):
+class FileAnalysisWorker(CancellableWorker):
     finished = Signal(bool, str)
     log_message = Signal(str)
     progress_update = Signal(int, int)
@@ -245,13 +259,12 @@ class FileAnalysisWorker(QThread):
 
     def run(self) -> None:
         try:
-            if self.isInterruptionRequested(): return
-
             self.results = engine.run_file_analysis(
                 file_paths=self.file_paths,
                 output_path=Path(self.save_path),
                 log_callback=self.log_message.emit,
-                progress_callback=self.handle_progress
+                progress_callback=self.handle_progress,
+                cancel_check=self.is_cancelled,
             )
             self.finished.emit(True, self.save_path)
         except InterruptedException:
@@ -262,12 +275,13 @@ class FileAnalysisWorker(QThread):
         except AnalysisError as e:
             logging.error(f"FileAnalysisWorker falhou: {e}", exc_info=True)
             self.finished.emit(False, str(e))
+        except Exception as e:
+            logging.error("FileAnalysisWorker falhou de forma inesperada: %s", e, exc_info=True)
+            self.finished.emit(False, str(e))
 
-    def handle_progress(self, current: int, total: int):
-        if self.isInterruptionRequested():
-            raise InterruptedException("Cancelamento solicitado pelo usuário.")
+    def handle_progress(self, current: int, total: int) -> None:
         self.progress_update.emit(current, total)
-        
+
 
 class AISummaryWorker(QThread):
     finished = Signal(str)
@@ -696,6 +710,10 @@ class VtotalscanGUI(QMainWindow):
         self.last_file_results: Optional[Dict[str, Any]] = None
         self.last_repo_results: Optional[Dict[str, Any]] = None
         self.update_info: Dict[str, Any] = {}
+        self.repo_thread: Optional[RepoAnalysisWorker] = None
+        self.analysis_thread: Optional[AnalysisWorker] = None
+        self.file_thread: Optional[FileAnalysisWorker] = None
+        self.ioc_tab_worker: Optional[CancellableWorker] = None
 
         self.setWindowTitle(f"{T('window_title')} {__version__}")
         self.setMinimumSize(980, 680)
@@ -877,6 +895,7 @@ class VtotalscanGUI(QMainWindow):
         self.btn_cancel_repo_scan = QPushButton(T("cancel_button"))
         self.btn_cancel_repo_scan.setProperty("variant", "danger")
         self.btn_cancel_repo_scan.setMinimumHeight(44)
+        self.btn_cancel_repo_scan.clicked.connect(self._cancel_repo_scan)
         progress_repo_layout.addWidget(self.repo_progress_bar, 1)
         progress_repo_layout.addWidget(self.btn_cancel_repo_scan)
 
@@ -932,6 +951,7 @@ class VtotalscanGUI(QMainWindow):
         self.btn_cancel_ioc_scan = QPushButton(T("cancel_button"))
         self.btn_cancel_ioc_scan.setProperty("variant", "danger")
         self.btn_cancel_ioc_scan.setMinimumHeight(44)
+        self.btn_cancel_ioc_scan.clicked.connect(self._cancel_ioc_scan)
         progress_ioc_layout.addWidget(self.ioc_progress_bar, 1)
         progress_ioc_layout.addWidget(self.btn_cancel_ioc_scan)
 
@@ -1336,7 +1356,7 @@ class VtotalscanGUI(QMainWindow):
         self.repo_progress_bar.setFormat("Analisando repositórios...")
         
         self.repo_thread = RepoAnalysisWorker(repo_urls, save_path, include_low_confidence=self.chk_paranoid.isChecked())
-        self.btn_cancel_repo_scan.clicked.connect(self.repo_thread.requestInterruption)
+        self._reset_cancel_button(self.btn_cancel_repo_scan)
         self.repo_thread.log_message.connect(self.log)
         self.repo_thread.finished.connect(self.on_analysis_finished)
         self.repo_thread.start()
@@ -1362,7 +1382,8 @@ class VtotalscanGUI(QMainWindow):
         self.ioc_progress_bar.setFormat(f"%v / %m ({'%p'}%)")
 
         self.analysis_thread = AnalysisWorker(self.text_area.toPlainText(), filepath)
-        self.btn_cancel_ioc_scan.clicked.connect(self.analysis_thread.requestInterruption)
+        self.ioc_tab_worker = self.analysis_thread
+        self._reset_cancel_button(self.btn_cancel_ioc_scan)
         self.analysis_thread.log_message.connect(self.log)
         self.analysis_thread.progress_update.connect(self._update_progress)
         self.analysis_thread.finished.connect(self.on_analysis_finished)
@@ -1405,11 +1426,31 @@ class VtotalscanGUI(QMainWindow):
         self.ioc_progress_bar.setFormat("Analisando arquivos...")
 
         self.file_thread = FileAnalysisWorker(valid_files, save_path)
-        self.btn_cancel_ioc_scan.clicked.connect(self.file_thread.requestInterruption)
+        self.ioc_tab_worker = self.file_thread
+        self._reset_cancel_button(self.btn_cancel_ioc_scan)
         self.file_thread.log_message.connect(self.log)
         self.file_thread.finished.connect(self.on_analysis_finished)
         self.file_thread.start()
         
+    def _cancel_repo_scan(self) -> None:
+        self._request_cancel(self.btn_cancel_repo_scan, self.repo_thread)
+
+    def _cancel_ioc_scan(self) -> None:
+        self._request_cancel(self.btn_cancel_ioc_scan, self.ioc_tab_worker)
+
+    def _request_cancel(self, button: QPushButton, worker: Optional[CancellableWorker]) -> None:
+        if worker is None or not worker.isRunning():
+            return
+        worker.requestInterruption()
+        button.setEnabled(False)
+        button.setText(T("cancelling_button"))
+        self.log(T("cancel_requested_log"))
+
+    @staticmethod
+    def _reset_cancel_button(button: QPushButton) -> None:
+        button.setText(T("cancel_button"))
+        button.setEnabled(True)
+
     def _update_progress(self, current: int, total: int) -> None:
         sender = self.sender()
         if self.ioc_progress_bar.maximum() == 0 and total > 0:
@@ -1426,13 +1467,11 @@ class VtotalscanGUI(QMainWindow):
 
         if isinstance(sender_thread, RepoAnalysisWorker):
             self.repo_action_stack.setCurrentWidget(self.repo_action_stack.widget(0))
-            try: self.btn_cancel_repo_scan.clicked.disconnect()
-            except RuntimeError: pass
+            self._reset_cancel_button(self.btn_cancel_repo_scan)
         else:
             self.ioc_action_stack.setCurrentWidget(self.ioc_action_stack.widget(0))
-            try: self.btn_cancel_ioc_scan.clicked.disconnect()
-            except RuntimeError: pass
-        
+            self._reset_cancel_button(self.btn_cancel_ioc_scan)
+
         if filepath_or_error == "CANCELLED":
             pass
         elif success:

@@ -31,6 +31,8 @@
     "clear_repos_button": "Limpar",
     "analyze_repos_button": "Analisar Repositórios",
     "cancel_button": "Cancelar",
+    "cancelling_button": "Cancelando...",
+    "cancel_requested_log": "Cancelamento solicitado. Encerrando a análise...",
     "ioc_input_label": "Insira os Alvos (IPs, URLs - um por linha)",
     "import_targets_button": "Importar de Arquivo",
     "check_file_reputation_button": "Verificar Reputação de Arquivo",

@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 import requests
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QPlainTextEdit, QLabel, QTabWidget, QComboBox,
@@ -52,6 +52,7 @@ except Exception:
     __version__ = "0.0.0"
 
 REMOTE_REPO_PREFIXES = ("http://", "https://")
+ANALYSIS_STOP_TIMEOUT_MS = 5000
 
 
 def setup_logging() -> None:
@@ -1432,6 +1433,21 @@ class VtotalscanGUI(QMainWindow):
         self.file_thread.finished.connect(self.on_analysis_finished)
         self.file_thread.start()
         
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._stop_running_analyses()
+        super().closeEvent(event)
+
+    def _stop_running_analyses(self) -> None:
+        running = [
+            worker for worker in (self.repo_thread, self.analysis_thread, self.file_thread)
+            if worker is not None and worker.isRunning()
+        ]
+        for worker in running:
+            worker.requestInterruption()
+        for worker in running:
+            if not worker.wait(ANALYSIS_STOP_TIMEOUT_MS):
+                logging.warning("Análise ainda em execução após %d ms do fechamento da janela.", ANALYSIS_STOP_TIMEOUT_MS)
+
     def _cancel_repo_scan(self) -> None:
         self._request_cancel(self.btn_cancel_repo_scan, self.repo_thread)
 

@@ -364,12 +364,11 @@ def _silence_dialogs(monkeypatch, report_path):
     monkeypatch.setattr(QMessageBox, "warning", MagicMock())
 
 
-def test_cancel_stops_running_repo_analysis(qtbot, app, monkeypatch, tmp_path):
+def _start_blocked_repo_scan(qtbot, app, monkeypatch, tmp_path, release):
     repo = tmp_path / "repo"
     repo.mkdir()
     for index in range(10):
         (repo / f"module_{index}.py").write_text(f"value = {index}\n", encoding="utf-8")
-    release = threading.Event()
     reading = threading.Event()
 
     def slow_read(self, file_info):
@@ -384,10 +383,16 @@ def test_cancel_stops_running_repo_analysis(qtbot, app, monkeypatch, tmp_path):
     monkeypatch.setattr("threatdeflect.core.engine.ApiClient", MagicMock)
     _silence_dialogs(monkeypatch, tmp_path / "report.xlsx")
 
+    app.repo_url_input.setPlainText(str(repo))
+    qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
+    assert reading.wait(5)
+    return cache
+
+
+def test_cancel_stops_running_repo_analysis(qtbot, app, monkeypatch, tmp_path):
+    release = threading.Event()
     try:
-        app.repo_url_input.setPlainText(str(repo))
-        qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
-        assert reading.wait(5)
+        cache = _start_blocked_repo_scan(qtbot, app, monkeypatch, tmp_path, release)
 
         clicked_at = time.monotonic()
         qtbot.mouseClick(app.btn_cancel_repo_scan, Qt.LeftButton)
@@ -400,6 +405,23 @@ def test_cancel_stops_running_repo_analysis(qtbot, app, monkeypatch, tmp_path):
         assert app.btn_cancel_repo_scan.text() == T("cancel_button")
         assert app.btn_cancel_repo_scan.isEnabled()
         assert app.last_repo_results is None
+        cache.return_value.update_cache.assert_not_called()
+    finally:
+        release.set()
+        app.repo_thread.wait(5000)
+
+
+def test_closing_window_stops_running_analysis(qtbot, app, monkeypatch, tmp_path):
+    release = threading.Event()
+    try:
+        cache = _start_blocked_repo_scan(qtbot, app, monkeypatch, tmp_path, release)
+
+        closed_at = time.monotonic()
+        app.close()
+
+        assert time.monotonic() - closed_at < CANCEL_UI_DEADLINE
+        assert not app.repo_thread.isRunning()
+        assert app.repo_thread.is_cancelled()
         cache.return_value.update_cache.assert_not_called()
     finally:
         release.set()

@@ -86,6 +86,90 @@ const WEAK_PASSWORDS: &[&str] = &[
     "password123", "admin123", "keycloak", "airflow", "superset", "grafana",
 ];
 
+const SECRET_NAME_NOUNS: &[&str] = &[
+    "key", "secret", "token", "apikey", "apisecret", "apitoken", "accesskey", "accesstoken", "authkey",
+    "authtoken", "secretkey", "privatekey", "clientsecret", "signingkey", "encryptionkey", "masterkey",
+    "sessiontoken", "refreshtoken", "bearertoken", "appsecret", "appkey",
+];
+
+const NON_SECRET_NAME_QUALIFIERS: &[&str] = &[
+    "public", "pub", "publishable", "site", "cache", "primary", "foreign", "sort", "partition", "range",
+    "hash", "idempotency", "dedup", "dedupe", "lookup", "map", "dict", "storage", "translation", "i18n",
+    "label", "message", "registry", "row", "column", "field", "query", "next", "continuation", "page",
+    "pagination", "cursor", "marker", "result", "sync", "csrf", "xsrf", "lexer", "parser", "design", "cancellation",
+    "cancel", "request", "unique", "composite", "index", "object", "file", "test", "mock", "fake",
+    "dummy", "example", "sample", "demo",
+];
+
+const NON_SECRET_TOKEN_QUALIFIERS: &[&str] = &["client"];
+
+const PUBLIC_VALUE_PREFIXES: &[&str] = &["pk_live_", "pk_test_"];
+
+pub fn is_secret_name(name: &str) -> bool {
+    let tokens = split_tokens(name);
+    let Some((last, qualifiers)) = tokens.split_last() else {
+        return false;
+    };
+    if !SECRET_NAME_NOUNS.contains(&last.as_str()) {
+        return false;
+    }
+    !qualifiers.iter().any(|q| {
+        NON_SECRET_NAME_QUALIFIERS.contains(&q.as_str())
+            || (last == "token" && NON_SECRET_TOKEN_QUALIFIERS.contains(&q.as_str()))
+    })
+}
+
+pub fn assigned_name(matched: &str) -> &str {
+    let end = matched.find(['=', ':']).unwrap_or(matched.len());
+    matched[..end]
+        .trim()
+        .trim_matches(|c: char| c == '"' || c == '\'' || c == '`')
+}
+
+pub fn is_public_value(value: &str) -> bool {
+    PUBLIC_VALUE_PREFIXES.iter().any(|prefix| value.starts_with(prefix))
+}
+
+fn camel_segments(value: &[u8]) -> Vec<(&[u8], &[u8])> {
+    let mut segments = Vec::new();
+    let mut i = 0;
+    while i < value.len() {
+        if value[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < value.len() && value[i].is_ascii_uppercase() {
+            i += 1;
+        }
+        let middle = i;
+        while i < value.len() && value[i].is_ascii_lowercase() {
+            i += 1;
+        }
+        segments.push((&value[start..middle], &value[middle..i]));
+    }
+    segments
+}
+
+pub fn is_identifier_phrase(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if !bytes.iter().all(u8::is_ascii_alphanumeric) {
+        return false;
+    }
+    let segments = camel_segments(bytes);
+    let letters: usize = segments.iter().map(|(upper, lower)| upper.len() + lower.len()).sum();
+    let words: Vec<usize> = segments
+        .iter()
+        .filter(|(upper, lower)| {
+            lower.len() >= 3
+                && upper.last().into_iter().chain(lower.iter()).any(|b| b"aeiouAEIOU".contains(b))
+        })
+        .map(|(upper, lower)| upper.len() + lower.len())
+        .collect();
+    let word_letters: usize = words.iter().sum();
+    words.len() >= 3 && letters >= 8 && word_letters * 10 >= letters * 8
+}
+
 pub fn has_suppression_marker(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     SUPPRESSION_MARKERS.iter().any(|marker| lower.contains(marker))
@@ -238,15 +322,51 @@ pub fn looks_random(value: &str) -> bool {
         && !is_identifier_like(trimmed)
 }
 
-pub fn is_placeholder_body(value: &str) -> bool {
+fn has_placeholder_fragment(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     PLACEHOLDER_FRAGMENTS
         .iter()
         .filter(|fragment| fragment.len() >= 4 || !fragment.chars().all(|c| c.is_ascii_alphanumeric()))
         .any(|fragment| lower.contains(fragment))
+}
+
+pub fn is_placeholder_body(value: &str) -> bool {
+    has_placeholder_fragment(value)
         || longest_repeated_run(value) >= 6
         || longest_sequential_run(value) >= 7
         || (value.len() >= 16 && unique_char_count(value) < 8)
+}
+
+const KEY_BODY_ZERO_RUN_LIMIT: usize = 24;
+
+fn longest_runs_split(value: &str, special: char) -> (usize, usize) {
+    let mut others = 0;
+    let mut special_run = 0;
+    let mut current = 0;
+    let mut previous: Option<char> = None;
+    for c in value.chars() {
+        if Some(c) == previous {
+            current += 1;
+        } else {
+            current = 1;
+            previous = Some(c);
+        }
+        if c == special {
+            special_run = special_run.max(current);
+        } else {
+            others = others.max(current);
+        }
+    }
+    (others, special_run)
+}
+
+pub fn is_placeholder_key_body(body: &str) -> bool {
+    let (other_run, zero_run) = longest_runs_split(body, 'A');
+    has_placeholder_fragment(body)
+        || other_run >= 6
+        || zero_run >= KEY_BODY_ZERO_RUN_LIMIT
+        || longest_sequential_run(body) >= 7
+        || (body.len() >= 16 && unique_char_count(body) < 8)
 }
 
 pub fn is_weak_password(password: &str) -> bool {
@@ -401,6 +521,55 @@ mod tests {
         assert!(!is_secret_like("8080"));
         assert!(!is_secret_like("https://api.service.io/v1"));
         assert!(is_secret_like(concat!("postgres://svc:Xk9m", "P2vL8qR4wZ@db.prod.acme-corp.net/app")));
+    }
+
+    #[test]
+    fn secret_names() {
+        for name in ["KEY", "newKey", "CHALLENGE_79_KEY", "encryptedKey", "secret", "x-api-key", "APIKey", "client_secret", "JWT_SECRET"] {
+            assert!(is_secret_name(name), "{name}");
+        }
+        for name in ["monkey", "public_key", "cache_key", "NextToken", "ClientToken", "accessKeyId", "secretKeyRef", "token_type", "mockApiKey", "site_key", "result_key"] {
+            assert!(!is_secret_name(name), "{name}");
+        }
+        assert_eq!(assigned_name("\"key\":\"abc\""), "key");
+        assert_eq!(assigned_name("KEY = \"abc\""), "KEY");
+        assert_eq!(assigned_name("'x-api-key' => 'abc'"), "x-api-key");
+        assert!(is_public_value("pk_live_51Habc"));
+    }
+
+    #[test]
+    fn identifier_phrases() {
+        for value in [
+            "Ipv6CidrBlockAssociations",
+            "S3AccessPointAttachments",
+            "ServerlessV2ScalingConfiguration",
+            "listObjectsV2Result",
+        ] {
+            assert!(is_identifier_phrase(value), "{value}");
+        }
+        for value in [
+            concat!("k3J9xQ2m", "Z8vB7nL4pW6tR1yH5"),
+            concat!("q8Rz2LmW", "7vNc4KpX9tYb3HsJ"),
+            "8fa2803c4b9d1e7f6a5b0c3d2e1f4a9b",
+            concat!("mISydDlR", "V1jN6xqW5PVa6E0g8sYbP47LxMgqwhm8sXY="),
+            "Qev2IdcApplications",
+        ] {
+            assert!(!is_identifier_phrase(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn openssh_key_body_is_not_placeholder() {
+        let body = concat!(
+            "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW",
+            "QyNTUxOQAAACBz9wQkR2c8nL5vXq3PjT7mY1hK0dWfU6aEoG4tJiZlrAAAAJgR7kpwEe5K"
+        );
+        assert!(is_placeholder_body(body));
+        assert!(!is_placeholder_key_body(body));
+        assert!(is_placeholder_key_body(&"A".repeat(64)));
+        assert!(is_placeholder_key_body(&format!("MIIEpAIBAAKCAQEA{}", "A".repeat(40))));
+        assert!(is_placeholder_key_body("MIIEpAIBAAKCAQEAexampleexampleexample"));
+        assert!(is_placeholder_key_body("MIIEpAIBAAKCAQEA0000000000ZZZZZZZZZ"));
     }
 
     #[test]

@@ -64,6 +64,32 @@ def pem_body(label: str) -> str:
     return "\n".join(raw[i:i + 64] for i in range(0, len(raw), 64))
 
 
+def openssh_body(label: str) -> str:
+    raw = b"openssh-key-v1\0"
+    for field in (b"none", b"none", b""):
+        raw += len(field).to_bytes(4, "big") + field
+    raw += (1).to_bytes(4, "big") + (51).to_bytes(4, "big") + (11).to_bytes(4, "big") + b"ssh-ed25519"
+    raw += (32).to_bytes(4, "big") + b"".join(hashlib.sha256(f"{label}:{i}".encode()).digest() for i in range(7))
+    encoded = base64.b64encode(raw).decode()
+    return "\n".join(encoded[i:i + 70] for i in range(0, len(encoded), 70))
+
+
+def slack_webhook(label: str) -> str:
+    upper = string.ascii_uppercase + DIGITS
+    return (
+        f"https://hooks.slack.com/services/T{derive(label + '-t', upper, 10)}/"
+        f"B{derive(label + '-b', upper, 10)}/{derive(label + '-s', ALNUM, 24)}"
+    )
+
+
+def pem_block(label: str, body: str) -> str:
+    return f"-----BEGIN {label}-----\n{body}\n-----END {label}-----\n"
+
+
+def b64_twice(value: str) -> str:
+    return base64.b64encode(base64.b64encode(value.encode())).decode()
+
+
 def build_corpus() -> Tuple[Dict[str, str], List[Expectation], List[str]]:
     ghp = checksummed("ghp", "gh-main")
     ghp_comment = checksummed("ghp", "gh-comment")
@@ -150,6 +176,26 @@ def build_corpus() -> Tuple[Dict[str, str], List[Expectation], List[str]]:
             "module.exports = { content: ['./src/**/*.{js,ts}'] };\n"
             f'eval(Buffer.from("{payload_js}", "base64").toString());\n'
         ),
+        ".ssh/deploy.keys": pem_block("OPENSSH PRIVATE KEY", openssh_body("ssh")),
+        "backup/server_key.old": pem_block("RSA PRIVATE KEY", pem_body("sniffed")),
+        "Dockerfile.web": f'FROM nginx:1.27\nARG hook_url="{b64_twice(slack_webhook("slack-hook"))}"\n',
+        "config/application.properties": f"SLACK_WEBHOOK_URL={b64_twice(slack_webhook('slack-props'))}\n",
+        "k8s/app-secret.yml": (
+            "apiVersion: v1\nkind: Secret\nmetadata:\n  name: app\ntype: Opaque\ndata:\n"
+            f"  api-token: {base64.b64encode(derive('k8s-token', ALNUM, 32).encode()).decode()}\n"
+        ),
+        "deploy/canary.yml": (
+            "env:\n  - name: CANARY_URL\n"
+            f'    value: "http://canary.acme-corp.net/manage?token={derive("canary-token", URLSAFE, 25)}'
+            f'&auth={derive("canary-auth", string.hexdigits[:16], 32)}"\n'
+        ),
+        "src/main/java/Canary.java": (
+            "public class Canary {}\n/*\n"
+            f'{{"manage_url": "http://canary.acme-corp.net/manage?auth={derive("canary-java", string.hexdigits[:16], 32)}"}}\n'
+            "*/\n"
+        ),
+        "src/crypto.py": f'KEY = "{derive("bare-key", string.hexdigits[:16], 32)}"\n',
+        "config/challenge.json": json.dumps({"key": derive("json-key", ALNUM, 24), "secret": derive("json-secret", ALNUM, 32)}),
     }
 
     positives: List[Expectation] = [
@@ -190,6 +236,15 @@ def build_corpus() -> Tuple[Dict[str, str], List[Expectation], List[str]]:
         ("examples/quickstart.py", frozenset({"GitHub Token"}), "verified token in example"),
         ("frontend/tailwind.config.js", frozenset({"Encoded Payload Execution"}), "config loader"),
         ("npm-pkg/package.json", frozenset({"NPM Dangerous Hook"}), "install hook running flagged script"),
+        (".ssh/deploy.keys", frozenset({"Private Key"}), "openssh key in .ssh"),
+        ("backup/server_key.old", frozenset({"Private Key"}), "private key in non-code file"),
+        ("Dockerfile.web", frozenset({"Slack Incoming Webhook"}), "webhook in double base64"),
+        ("config/application.properties", frozenset({"Slack Incoming Webhook"}), "unquoted base64 assignment"),
+        ("k8s/app-secret.yml", frozenset({"Secret in Config File"}), "kubernetes secret data"),
+        ("deploy/canary.yml", frozenset({"Token in URL"}), "token in url query"),
+        ("src/main/java/Canary.java", frozenset({"Token in URL"}), "token in url inside comment"),
+        ("src/crypto.py", frozenset({"Generic API Key"}), "bare key name"),
+        ("config/challenge.json", frozenset({"Generic API Key"}), "json key and secret"),
     ]
 
     jwt_io = (
@@ -286,6 +341,31 @@ def build_corpus() -> Tuple[Dict[str, str], List[Expectation], List[str]]:
             "scripts": {"prepare": "husky install", "postinstall": "node scripts/postinstall.js"},
         }),
         "tooling/scripts/postinstall.js": 'const fs = require("fs");\nfs.mkdirSync(".cache", { recursive: true });\n',
+        "k8s/sealed-secret.yml": (
+            "apiVersion: bitnami.com/v1alpha1\nkind: SealedSecret\nmetadata:\n  name: app\nspec:\n  encryptedData:\n"
+            f"    api-token: {derive('sealed', B64, 700)}\n"
+        ),
+        "k8s/configmap.yml": (
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app\ndata:\n"
+            "  APP_MODE: production\n  CACHE_KEY_PREFIX: app-cache\n"
+        ),
+        "sdk/data/paginators-1.json": json.dumps({"pagination": {"DescribeAddresses": {
+            "input_token": "NextToken", "output_token": "NextToken", "result_key": "Ipv6CidrBlockAssociations",
+        }}}),
+        "src/key_names.py": (
+            f'public_key = "{derive("public-name", ALNUM, 32)}"\n'
+            f'cache_key = "{derive("cache-name", ALNUM, 32)}"\n'
+            f'NextToken = "{derive("next-name", ALNUM, 32)}"\n'
+        ),
+        "src/pkg/testing_utils.py": f'TOKEN = "hf_{derive("hub-ci", ALNUM, 34)}"\n',
+        "scripts/notify-defaults.sh": (
+            'DEFAULT_WEBHOOK="https://hooks.slack' + '.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"\n'
+        ),
+        "config/defaults.properties": (
+            "SLACK_WEBHOOK_URL="
+            + b64_twice("https://hooks.slack" + ".com/services/T123456789/B123456789/1a2b3c4d5e6f7g8h9i0j1k2l3m4n5o6p")
+            + "\n"
+        ),
     }
     files.update(negatives)
     return files, positives, sorted(negatives)
@@ -349,4 +429,7 @@ def test_report_never_contains_raw_secret(corpus_results: Tuple[Dict[str, Any], 
     assert derive("db-pass", PASSWORD_CHARS, 20) not in serialized
     assert special_password() not in serialized
     assert special_password()[6:] not in serialized
+    assert derive("slack-hook-s", ALNUM, 24) not in serialized
+    assert derive("k8s-token", ALNUM, 32) not in serialized
+    assert derive("canary-auth", string.hexdigits[:16], 32) not in serialized
     assert "match_content" not in serialized

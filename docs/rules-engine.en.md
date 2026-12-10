@@ -46,7 +46,7 @@ List of detection rules, each with an `id` and a `pattern` (regex).
 
 | ID | What it detects |
 |----|-----------------|
-| Private Key | RSA, ECDSA, OpenSSH, DSA, PGP private keys |
+| Private Key | RSA, ECDSA, Ed25519, OpenSSH, DSA, and PGP private keys, including base64-encoded ones and, in local scans, files with any name (`.ssh/*.keys`, backups) |
 | AWS Key | Access Key IDs (prefixes AKIA, ASIA, AGPA, etc.) |
 | AWS Secret Key | Secret Access Keys with assignment context |
 | GitHub Token | Tokens ghp_, gho_, ghu_, ghs_, ghr_ |
@@ -75,6 +75,17 @@ List of detection rules, each with an `id` and a `pattern` (regex).
 | Crypto Mining | Stratum protocols, xmrig miners, known pools |
 | JNDI Injection | Payloads ${jndi:ldap://...} (Log4Shell and variants) |
 
+### Context-Based Credentials (HIGH)
+
+| ID | What it detects |
+|----|-----------------|
+| Generic API Key | Random quoted value assigned to names such as `key`, `secret`, `token`, `api_key`, or `client_secret`, in code, JSON, and YAML |
+| Token in URL | Token or password in a URL parameter (`?token=`, `&auth=`, `access_token=`), including inside comments |
+| Hardcoded Password | Literal password assigned to password variables and fields |
+| Secret in Config File | Sensitive values in `.env`, `.properties`, YAML, and tfvars, and in the `data` fields of Kubernetes Secrets |
+
+Secrets hidden in base64 (including layered encoding), hex, or char code arrays are reported under the secret's own rule, with the value masked.
+
 ### Execution and Backdoors (HIGH)
 
 | ID | What it detects |
@@ -86,7 +97,7 @@ List of detection rules, each with an `id` and a `pattern` (regex).
 | SSH Key Injection | Writing to authorized_keys |
 | NPM Dangerous Hook | pre/postinstall scripts that download and execute payloads |
 | PowerShell Encoded | PowerShell with -EncodedCommand and base64 payload |
-| Hidden IOC (Base64) | Obfuscated IOCs in Base64 |
+| Hidden IOC (Base64) | URLs and IOCs obfuscated in Base64, up to 3 encoding layers |
 | Sensitive File Access | Reading /etc/shadow, sudoers, gshadow |
 
 ### Persistence (MEDIUM)
@@ -102,7 +113,6 @@ List of detection rules, each with an `id` and a `pattern` (regex).
 
 | ID | What it detects |
 |----|-----------------|
-| Generic API Key | api_key/secret_key patterns with quoted values |
 | High Entropy String | Strings with entropy > 4.8 (possible secrets) |
 | Suspicious JS Keyword | Suspicious keywords in JavaScript |
 | Invisible Whitespace | Invisible Unicode characters used for obfuscation |

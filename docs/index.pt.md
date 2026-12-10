@@ -19,7 +19,7 @@ threatdeflect repo .
 
 | Módulo | O que faz | Fontes e regras |
 |---|---|---|
-| **Repositórios** | Varre repositórios GitHub e GitLab e pastas locais | 61 regras: segredos, dependências maliciosas, IOCs e padrões suspeitos |
+| **Repositórios** | Varre repositórios GitHub e GitLab e pastas locais | 62 regras: segredos, dependências maliciosas, IOCs e padrões suspeitos |
 | **IOCs** | Consulta IPs e URLs em lote | VirusTotal, AbuseIPDB, Shodan e URLHaus |
 | **Arquivos** | Reputação por hash SHA256 | VirusTotal e MalwareBazaar |
 

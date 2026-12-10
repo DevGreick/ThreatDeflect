@@ -537,6 +537,7 @@ severity_map:
 
   # LOW: Indicadores fracos, dependem de validacao por IA
   Generic API Key: HIGH
+  Token in URL: HIGH
   Suspicious Command: HIGH
   Twilio SID: LOW
   Google OAuth Client ID: LOW
@@ -666,7 +667,10 @@ rules:
 
   # ── Generic API Key (requer contexto de atribuicao: key = "valor") ──
   - id: Generic API Key
-    pattern: '(?i)(api[_-]?key|api[_-]?secret|secret[_-]?key|access[_-]?token|auth[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*["''][0-9a-zA-Z\-_/+=]{20,}["'']'
+    pattern: '(?i)\b[a-z0-9_.-]*?(?:key|secret|token)["'']?\s*(?:=>|:=|[:=])\s*["''][0-9a-zA-Z\-_/+=]{16,256}["'']'
+
+  - id: Token in URL
+    pattern: '(?i)[?&](?:access_token|auth_token|api_token|private_token|token|auth|api_key|apikey|key|secret|client_secret|password|passwd|pwd)=[0-9A-Za-z\-_.~%+/]{16,256}'
 
   # ── Senha atribuida diretamente no codigo ──
   - id: Hardcoded Password

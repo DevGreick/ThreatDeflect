@@ -14,9 +14,12 @@ pub fn classify_file_context(file_path: &str) -> FileContext {
         ".test.jsx", ".test.tsx", ".spec.js", ".spec.ts", ".spec.jsx", ".spec.tsx", "test.java",
         "tests.java", "tests.cs", "test.cs", "test.kt", "tests.py",
     ];
+    const TEST_SUPPORT_STEMS: &[&str] = &["testing", "testutil", "testutils", "testhelper", "testhelpers"];
     if TEST_DIRS.iter().any(|dir| normalized.contains(dir))
         || file_name.starts_with("test_")
+        || file_name.starts_with("testing_")
         || file_name.starts_with("benchmark_")
+        || TEST_SUPPORT_STEMS.contains(&file_name.split('.').next().unwrap_or(file_name))
         || file_name == "conftest.py"
         || TEST_SUFFIXES.iter().any(|suffix| file_name.ends_with(suffix))
     {
@@ -465,6 +468,10 @@ mod tests {
     fn test_test_context() {
         assert_eq!(classify_file_context("tests/test_auth.py"), FileContext::Test);
         assert_eq!(classify_file_context("src/auth.test.js"), FileContext::Test);
+        assert_eq!(classify_file_context("src/transformers/testing_utils.py"), FileContext::Test);
+        assert_eq!(classify_file_context("internal/testutil.go"), FileContext::Test);
+        assert_eq!(classify_file_context("src/flask/testing.py"), FileContext::Test);
+        assert_eq!(classify_file_context("src/billing/settings.py"), FileContext::Production);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import base64
 import fnmatch
 import hashlib
 import json
@@ -28,9 +29,12 @@ except ImportError as e:
     logging.critical(f"Falha ao importar threatdeflect_rs: {e}")
     raise
 
-ENGINE_VERSION = "precision-1"
+ENGINE_VERSION = "precision-2"
 IGNORE_FILE_NAME = ".threatdeflectignore"
 LOCAL_MAX_FILE_SIZE = 1_048_576
+KEY_SNIFF_MAX_SIZE = 65_536
+PRIVATE_KEY_MARKER = b"PRIVATE KEY-----"
+CONTAINER_BUILD_FILES = ("dockerfile", "containerfile")
 LOCAL_OPEN_FLAGS = (
     os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 )
@@ -38,6 +42,9 @@ LOCAL_READ_CHUNK = 65_536
 MAX_REPO_IGNORE_GLOBS = 200
 OFFLINE_NOTE = "Modo offline: dependências e URLs não foram consultadas no OSV, VirusTotal e URLhaus."
 
+SUSPICIOUS_RULE_WORDS = re.compile(
+    r"(?i)\b(?:command|execution|c2|loading|injection|hook|mount|deserialization)\b"
+)
 SIGNAL_TYPES = frozenset({"High Entropy String", "Suspicious JS Keyword"})
 STRONG_EXECUTION_TYPES = frozenset({
     "Remote Code Loading", "Encoded Payload Execution", "Obfuscated JavaScript", "Remote Script Execution",
@@ -78,6 +85,10 @@ SECRET_KEY_NAME = re.compile(
 NON_SECRET_KEY_NAME = re.compile(r"(?i)(_file$|_path$|_url_template|_length$|_ttl$|_expir|_timeout$|_name$|_header$|_field$|_param$|_env$)")
 CONFIG_LINE = re.compile(r"^\s*(?:-\s+)?(?:export\s+)?([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(.+)$")
 I18N_HINTS = ("messages", "/i18n/", "/locale", "/lang/", "translation", "strings")
+YAML_DOCUMENT_SPLIT = re.compile(r"(?m)^---(?:[ \t][^\n]*)?$")
+K8S_SECRET_KIND = re.compile(r"(?m)^\s*(?:-\s+)?kind:\s*[\"']?Secret[\"']?\s*$")
+K8S_DATA_HEADER = re.compile(r"^(\s*)(?:-\s+)?(data|stringData):\s*$")
+K8S_DATA_ENTRY = re.compile(r"^(\s+)([A-Za-z0-9_.\-]+):\s*[\"']?([^\"'\s#]+)[\"']?\s*$")
 CONFIG_YAML_PREFIXES = (
     "application", "database", "secrets", "docker-compose", "compose", "values", "settings", "credentials",
 )
@@ -145,6 +156,20 @@ def read_local_file(path: str, max_size: int = LOCAL_MAX_FILE_SIZE) -> Optional[
 
 def display_path(path: str) -> str:
     return os.fsencode(path).decode("utf-8", "replace")
+
+
+def is_container_build_file(name_lower: str) -> bool:
+    return any(
+        name_lower == base or name_lower.startswith(f"{base}.") or name_lower.endswith(f".{base}")
+        for base in CONTAINER_BUILD_FILES
+    )
+
+
+def decode_k8s_value(value: str) -> Optional[str]:
+    try:
+        return base64.b64decode(value, validate=True).decode("utf-8").strip()
+    except (ValueError, UnicodeDecodeError):
+        return None
 
 
 def strip_inline_comment(value: str) -> str:
@@ -263,13 +288,12 @@ class RepositoryAnalyzer:
 
             rules_map: Dict[str, str] = {}
             suspicious_map: Dict[str, str] = {}
-            suspicious_keywords = ("command", "execution", "c2", "loading", "injection", "hook", "mount", "deserialization")
             for rule in config.get('rules', []):
                 rule_id = rule.get('id')
                 pattern = rule.get('pattern')
                 if not rule_id or not pattern:
                     continue
-                if any(kw in rule_id.lower() for kw in suspicious_keywords):
+                if SUSPICIOUS_RULE_WORDS.search(rule_id):
                     suspicious_map[rule_id] = pattern
                 else:
                     rules_map[rule_id] = pattern
@@ -340,14 +364,19 @@ class RepositoryAnalyzer:
     def _is_repo_ignored(self, path: str) -> bool:
         return any(fnmatch.fnmatch(path, glob) or fnmatch.fnmatch(path, glob.rstrip("/") + "/*") for glob in self.ignore_globs)
 
-    def _is_inspectable(self, name: str) -> bool:
+    def _is_inspectable(self, name: str, path: str = "") -> bool:
         name_lower = name.lower()
         return (
             any(name_lower.endswith(ext.lower()) for ext in self.interesting_extensions)
             or name in self.dependency_files
             or name_lower in self.sensitive_filenames
             or name_lower.startswith(".env")
+            or is_container_build_file(name_lower)
+            or "/.ssh/" in "/" + path.replace("\\", "/").lower()
         )
+
+    def _may_hold_private_key(self, file_info: Dict[str, Any]) -> bool:
+        return file_info.get("platform") == "local" and 0 < file_info.get("size", 0) <= KEY_SNIFF_MAX_SIZE
 
     def _cache_scope(self) -> str:
         return hashlib.sha256(f"{ENGINE_VERSION}|{self.repo_ignore_digest}".encode("utf-8")).hexdigest()[:16]
@@ -365,13 +394,14 @@ class RepositoryAnalyzer:
         match = finding.get("match_content", "")
         line_number = finding.get("line", 0)
         finding["fingerprint"] = self._fingerprint(finding["type"], finding["file"], match)
-        finding["value_id"] = hashlib.sha256(f"{finding['type']}|{match}".encode("utf-8", "replace")).hexdigest()[:16]
         if finding["type"] == "Private Key":
             secrets = [match.split("-----")[-1]] if "-----" in match else [match]
         elif finding["type"] in REVEALABLE_TYPES:
             secrets = []
         else:
             secrets = secret_values(match)
+        value = "|".join(secrets) if secrets else match
+        finding["value_id"] = hashlib.sha256(f"{finding['type']}|{value}".encode("utf-8", "replace")).hexdigest()[:16]
         header = PEM_HEADER.search(match) if finding["type"] == "Private Key" else None
         finding["evidence"] = header.group() if header else mask_evidence(match, finding["type"], secrets)
         source_line = lines[line_number - 1] if 0 < line_number <= len(lines) else ""
@@ -447,6 +477,55 @@ class RepositoryAnalyzer:
             finding["evidence"] = f"{key}={mask_evidence(value, finding['type'], [value])}"
             finding["context_line"] = finding["evidence"]
             findings.append(finding)
+        return findings
+
+    def _scan_k8s_secrets(
+        self, content: str, file_path: str, context_name: str, multiplier: float, busy_lines: Set[int],
+    ) -> List[Dict[str, Any]]:
+        if not K8S_SECRET_KIND.search(content):
+            return []
+        findings: List[Dict[str, Any]] = []
+        offset = 0
+        for document in YAML_DOCUMENT_SPLIT.split(content):
+            first_line = offset + 1
+            offset += document.count("\n")
+            if not K8S_SECRET_KIND.search(document):
+                continue
+            block_indent: Optional[int] = None
+            block_kind = ""
+            for index, raw_line in enumerate(document.split("\n")):
+                line_number = first_line + index
+                stripped = raw_line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                indent = len(raw_line) - len(raw_line.lstrip(" "))
+                if block_indent is not None and indent <= block_indent:
+                    block_indent = None
+                if header := K8S_DATA_HEADER.match(raw_line):
+                    block_indent, block_kind = len(header.group(1)), header.group(2)
+                    continue
+                entry = K8S_DATA_ENTRY.match(raw_line)
+                if block_indent is None or entry is None or line_number in busy_lines:
+                    continue
+                key, value = entry.group(2), entry.group(3)
+                secret = decode_k8s_value(value) if block_kind == "data" else value
+                if not secret or not is_secret_like(secret):
+                    continue
+                evidence = f"{key}: {mask_evidence(value, 'Secret in Config File', [value])}"
+                findings.append({
+                    "type": "Secret in Config File",
+                    "severity": self.severity_map.get("Secret in Config File", "HIGH"),
+                    "description": f"Valor sensível no Secret do Kubernetes ('{key}')",
+                    "file": file_path,
+                    "line": line_number,
+                    "confidence": round(0.75 * multiplier, 3),
+                    "file_context": context_name,
+                    "match_content": value,
+                    "fingerprint": self._fingerprint("Secret in Config File", file_path, f"{key}={value}"),
+                    "value_id": hashlib.sha256(f"Secret in Config File|{secret}".encode("utf-8", "replace")).hexdigest()[:16],
+                    "evidence": evidence,
+                    "context_line": evidence,
+                })
         return findings
 
     def _scan_credential_file(
@@ -679,7 +758,9 @@ class RepositoryAnalyzer:
                 continue
             self._triage(f, local_findings)
 
-        extra = self._scan_config_secrets(content, file_path, name_lower, context_name, multiplier, busy_lines)
+        extra = self._scan_k8s_secrets(content, file_path, context_name, multiplier, busy_lines)
+        busy_lines.update(finding["line"] for finding in extra)
+        extra += self._scan_config_secrets(content, file_path, name_lower, context_name, multiplier, busy_lines)
         extra += self._scan_credential_file(content, file_path, name_lower, context_name, multiplier, has_private_key, busy_lines)
         for finding in extra:
             self._triage(finding, local_findings)
@@ -957,7 +1038,7 @@ class RepositoryAnalyzer:
                 continue
             files.append({
                 "name": posixpath.basename(relative), "path": relative, "type": "file", "platform": "local",
-                "sha": f"{info.st_size}-{int(info.st_mtime)}", "absolute_path": absolute,
+                "sha": f"{info.st_size}-{int(info.st_mtime)}", "absolute_path": absolute, "size": info.st_size,
             })
         if self.trust_repo_ignores:
             visible = set(listed)
@@ -977,6 +1058,8 @@ class RepositoryAnalyzer:
         raw = read_local_file(file_info["absolute_path"])
         if raw is None or b"\x00" in raw[:8192]:
             return None
+        if file_info.get("sniff") and PRIVATE_KEY_MARKER not in raw:
+            return None
         return raw.decode("utf-8", errors="replace")
 
     def _list_files(self) -> Any:
@@ -994,7 +1077,7 @@ class RepositoryAnalyzer:
         hidden = 0
         for path in self.git_hidden_paths:
             name = posixpath.basename(path)
-            if not self._is_builtin_ignored(path, name.lower()) and self._is_inspectable(name):
+            if not self._is_builtin_ignored(path, name.lower()) and self._is_inspectable(name, path):
                 hidden += 1
         return hidden
 
@@ -1025,8 +1108,10 @@ class RepositoryAnalyzer:
         scope = self._cache_scope()
         current_repo_state: Dict[str, Dict[str, Any]] = {}
         files_to_inspect: List[Dict[str, Any]] = []
+        key_candidates: List[Dict[str, Any]] = []
         skipped = 0
         cached_count = 0
+        sniffed_keys = 0
         self._update_status(f"Comparando {len(all_repo_files)} arquivos com o cache...")
         for file_info in all_repo_files:
             path = file_info['path']
@@ -1042,7 +1127,7 @@ class RepositoryAnalyzer:
                 continue
             if self._is_repo_ignored(path):
                 skipped += 1
-                if self._is_inspectable(name):
+                if self._is_inspectable(name, path):
                     self.repo_hidden_files += 1
                 continue
             cached_file = self.cached_data.get(path)
@@ -1057,20 +1142,26 @@ class RepositoryAnalyzer:
                     self.results['dependencies'].setdefault(dep_file, []).extend(pkgs)
                 self.repo_hidden_findings += int(cached_payload.get('hidden', 0) or 0)
                 current_repo_state[path]['data'] = cached_payload
-            elif self._is_inspectable(name):
+            elif self._is_inspectable(name, path):
                 files_to_inspect.append(file_info)
+            elif self._may_hold_private_key(file_info):
+                key_candidates.append(dict(file_info, sniff=True))
 
         self._update_status(f"{cached_count} em cache. Analisando {len(files_to_inspect)} novos/modificados.")
 
         raise_if_cancelled(self.cancel_check)
         with cancellable_executor(max_workers=10) as executor:
-            future_to_file = {executor.submit(self._read_file, item): item for item in files_to_inspect}
+            future_to_file = {
+                executor.submit(self._read_file, item): item for item in files_to_inspect + key_candidates
+            }
             for future in iter_completed(future_to_file, self.cancel_check):
                 item = future_to_file[future]
                 try:
                     content = future.result()
                     if not content:
                         continue
+                    if item.get("sniff"):
+                        sniffed_keys += 1
                     signals_before = len(self.signals)
                     review_before = len(self.candidates_for_ai_validation)
                     hidden_before = self.repo_hidden_findings
@@ -1100,7 +1191,7 @@ class RepositoryAnalyzer:
 
         self.results["stats"] = {
             "files_listed": len(all_repo_files),
-            "files_inspected": len(files_to_inspect),
+            "files_inspected": len(files_to_inspect) + sniffed_keys,
             "files_ignored": skipped,
             "files_cached": cached_count,
         }

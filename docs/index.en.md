@@ -19,7 +19,7 @@ threatdeflect repo .
 
 | Module | What it does | Sources and rules |
 |---|---|---|
-| **Repositories** | Scans GitHub and GitLab repositories and local folders | 61 rules: secrets, malicious dependencies, IOCs, and suspicious patterns |
+| **Repositories** | Scans GitHub and GitLab repositories and local folders | 62 rules: secrets, malicious dependencies, IOCs, and suspicious patterns |
 | **IOCs** | Looks up IPs and URLs in bulk | VirusTotal, AbuseIPDB, Shodan, and URLHaus |
 | **Files** | Reputation by SHA256 hash | VirusTotal and MalwareBazaar |
 

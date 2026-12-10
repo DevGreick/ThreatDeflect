@@ -103,7 +103,7 @@ pub fn get_base_confidence(rule_id: &str) -> f64 {
         "Trojan Source" => 0.85,
         "Obfuscated JavaScript" => 0.70,
         "Hardcoded Password" => 0.45,
-        "Generic API Key" => 0.55,
+        "Generic API Key" | "Token in URL" => 0.55,
         "High Entropy String" => 0.30,
         "Suspicious Command" => 0.85,
         "Remote Code Loading" => 0.85,

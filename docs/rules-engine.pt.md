@@ -46,7 +46,7 @@ Lista de regras de detecção, cada uma com um `id` e um `pattern` (regex).
 
 | ID | O que detecta |
 |----|---------------|
-| Private Key | Chaves privadas RSA, ECDSA, OpenSSH, DSA, PGP |
+| Private Key | Chaves privadas RSA, ECDSA, Ed25519, OpenSSH, DSA e PGP, inclusive codificadas em base64 e, na análise local, em arquivos de qualquer nome (`.ssh/*.keys`, backups) |
 | AWS Key | Access Key IDs (prefixos AKIA, ASIA, AGPA, etc.) |
 | AWS Secret Key | Secret Access Keys com contexto de atribuição |
 | GitHub Token | Tokens ghp_, gho_, ghu_, ghs_, ghr_ |
@@ -66,7 +66,7 @@ Lista de regras de detecção, cada uma com um `id` e um `pattern` (regex).
 | Database Connection String | URIs mongodb://, postgres://, mysql://, redis://, etc. com senha |
 | GCP Service Account Key | JSON com "type": "service_account" |
 
-### Webhooks e Exfiltracao (CRITICAL)
+### Webhooks e Exfiltração (CRITICAL)
 
 | ID | O que detecta |
 |----|---------------|
@@ -74,6 +74,17 @@ Lista de regras de detecção, cada uma com um `id` e um `pattern` (regex).
 | Slack Incoming Webhook | URLs hooks.slack.com/services/ |
 | Crypto Mining | Protocolos stratum, mineradores xmrig, pools conhecidos |
 | JNDI Injection | Payloads ${jndi:ldap://...} (Log4Shell e variantes) |
+
+### Credenciais por Contexto (HIGH)
+
+| ID | O que detecta |
+|----|---------------|
+| Generic API Key | Valor aleatório entre aspas atribuído a nomes como `key`, `secret`, `token`, `api_key` ou `client_secret`, em código, JSON e YAML |
+| Token in URL | Token ou senha em parâmetro de URL (`?token=`, `&auth=`, `access_token=`), inclusive em comentários |
+| Hardcoded Password | Senha literal atribuída a variáveis e campos de senha |
+| Secret in Config File | Valores sensíveis em `.env`, `.properties`, YAML e tfvars, e nos campos `data` de Secrets do Kubernetes |
+
+Segredos escondidos em base64 (inclusive em camadas), hex ou arrays de char codes são reportados pela regra do próprio segredo, com o valor mascarado.
 
 ### Execução e Backdoors (HIGH)
 
@@ -86,10 +97,10 @@ Lista de regras de detecção, cada uma com um `id` e um `pattern` (regex).
 | SSH Key Injection | Escrita em authorized_keys |
 | NPM Dangerous Hook | Scripts pre/postinstall que baixam e executam payloads |
 | PowerShell Encoded | PowerShell com -EncodedCommand e payload base64 |
-| Hidden IOC (Base64) | IOCs ofuscados em Base64 |
+| Hidden IOC (Base64) | URLs e IOCs ofuscados em Base64, com até 3 camadas de codificação |
 | Sensitive File Access | Leitura de /etc/shadow, sudoers, gshadow |
 
-### Persistencia (MEDIUM)
+### Persistência (MEDIUM)
 
 | ID | O que detecta |
 |----|---------------|
@@ -102,10 +113,9 @@ Lista de regras de detecção, cada uma com um `id` e um `pattern` (regex).
 
 | ID | O que detecta |
 |----|---------------|
-| Generic API Key | Padrões api_key/secret_key com valor entre aspas |
 | High Entropy String | Strings com entropia > 4.8 (possíveis segredos) |
 | Suspicious JS Keyword | Palavras-chave suspeitas em JavaScript |
-| Invisible Whitespace | Caracteres Unicode invisiveis usados para ofuscação |
+| Invisible Whitespace | Caracteres Unicode invisíveis usados para ofuscação |
 
 ---
 
@@ -113,7 +123,7 @@ Lista de regras de detecção, cada uma com um `id` e um `pattern` (regex).
 
 ### Reduzindo falsos positivos
 
-Se o scanner esta gerando muito ruido no seu projeto:
+Se o scanner está gerando muito ruido no seu projeto:
 
 1. Adicione diretórios específicos em `ignore_patterns.directories`
 2. Adicione arquivos em `ignore_patterns.files`

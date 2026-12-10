@@ -14,6 +14,8 @@ Download the executable for your system from the [Releases](https://github.com/D
 
 **GUI:** download the `.exe` and double-click it.
 
+The first time, Windows may show the **Windows protected your PC** warning, because the executable is not digitally signed. If the file came from the project's Releases page, click **More info** and then **Run anyway**.
+
 **CLI:** to use it in the terminal (CMD or PowerShell):
 
 1. Create a folder, for example `C:\Tools\`

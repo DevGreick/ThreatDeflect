@@ -68,9 +68,15 @@ Durante a análise, o status muda para **ANALISANDO** e o botão **Cancelar** in
 
 ### Modo paranoico
 
-Cada achado recebe uma nota de confiança de 0 a 1. Com 0,60 ou mais, vira achado. Entre 0,30 e 0,60, fica em revisão. Abaixo disso, é descartado.
+Cada achado recebe uma nota de confiança de 0 a 1, calculada pelo contexto: arquivo de teste ou de exemplo, valor com cara de placeholder, entropia e nome da variável.
 
-Marque **Modo paranoico** para tratar a faixa de revisão como achado. A cobertura aumenta, e o falso positivo também. Serve para auditorias pontuais, como suspeita de vazamento ou repositório antigo.
+| Nota | Resultado |
+|------|-----------|
+| 0,60 ou mais | Vira achado: entra no relatório, no SARIF e no `--fail-on` |
+| De 0,30 a 0,60 | Fica em revisão: aba "Repo - Revisão" do Excel e contador **EM REVISÃO** |
+| Abaixo de 0,30 | É descartado |
+
+Marque **Modo paranoico**, na aba **Análise de Repositórios**, para tratar a faixa de revisão como achado. A cobertura aumenta, e o falso positivo também. Use em auditorias pontuais, como suspeita de vazamento ou repositório antigo, e deixe desligado no CI do dia a dia. Na CLI, o mesmo efeito vem do `--paranoid` (ou `-p`), descrito em [Confiança dos achados](cli-reference.md#confianca-dos-achados).
 
 ---
 

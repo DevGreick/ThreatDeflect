@@ -68,9 +68,15 @@ While the scan runs, the status changes to **SCANNING** and the **Cancel** butto
 
 ### Paranoid Mode
 
-Every finding gets a confidence score from 0 to 1. At 0.60 or higher it is reported. Between 0.30 and 0.60 it is kept for review. Below that it is discarded.
+Every finding gets a confidence score from 0 to 1, based on context: test or example files, placeholder-looking values, entropy and the variable name.
 
-Check **Paranoid mode** to treat the review band as findings. Coverage goes up, and so do false positives. It is meant for one-off audits, such as a suspected leak or an old repository.
+| Score | Result |
+|-------|--------|
+| 0.60 or higher | Reported: goes into the report, the SARIF file and `--fail-on` |
+| 0.30 to 0.60 | Kept for review: the "Repo - Revisão" sheet of the Excel report and the **IN REVIEW** counter |
+| Below 0.30 | Discarded |
+
+Check **Paranoid mode**, on the **Repository Analysis** tab, to treat the review band as findings. Coverage goes up, and so do false positives. Use it for one-off audits, such as a suspected leak or an old repository, and keep it off in everyday CI. In the CLI, the same effect comes from `--paranoid` (or `-p`), described in [Finding Confidence](cli-reference.md#finding-confidence).
 
 ---
 

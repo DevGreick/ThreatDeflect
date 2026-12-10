@@ -99,7 +99,7 @@ Cada achado recebe uma nota de confiança de 0 a 1, calculada pelo contexto: arq
 | Nota | Resultado |
 |------|-----------|
 | 0,60 ou mais | Vira achado: entra no relatório, no SARIF e no `--fail-on` |
-| De 0,30 a 0,60 | Fica em revisão, numa aba separada do relatório |
+| De 0,30 a 0,60 | Fica em revisão: aba "Repo - Revisão" do Excel e contador **EM REVISÃO** na GUI |
 | Abaixo de 0,30 | É descartado |
 
 O `--paranoid` promove a faixa de revisão a achado. Use em auditorias pontuais, como suspeita de vazamento ou repositório antigo. No CI do dia a dia, ele só aumenta o ruído.

@@ -14,6 +14,8 @@ Baixe o executável para o seu sistema na página de [Releases](https://github.c
 
 **GUI:** baixe o `.exe` e execute com duplo clique.
 
+Na primeira vez, o Windows pode mostrar o aviso **O Windows protegeu o computador**, porque o executável não tem assinatura digital. Se o arquivo veio da página de Releases do projeto, clique em **Mais informações** e depois em **Executar assim mesmo**.
+
 **CLI:** para usar no terminal (CMD ou PowerShell):
 
 1. Crie uma pasta, por exemplo `C:\Tools\`

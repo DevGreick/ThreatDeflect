@@ -28,7 +28,7 @@ threatdeflect repo .
 | Nota | Destino |
 |---|---|
 | 0,60 ou mais | Vira achado: entra no relatório, no SARIF e no `--fail-on` |
-| De 0,30 a 0,60 | Fica em revisão, numa aba separada do relatório e no contador da GUI |
+| De 0,30 a 0,60 | Fica em revisão: aba "Repo - Revisão" do Excel e contador **EM REVISÃO** na GUI |
 | Abaixo de 0,30 | É descartado |
 
 O modo paranoico trata a faixa de revisão como achado. Na CLI, é o `--paranoid` (veja [Confiança dos achados](cli-reference.md#confianca-dos-achados)); na GUI, a caixa [Modo paranoico](gui-guide.md#modo-paranoico).

@@ -99,7 +99,7 @@ Every finding gets a confidence score from 0 to 1, based on its context: test or
 | Score | Outcome |
 |-------|---------|
 | 0.60 or higher | Reported: goes into the report, the SARIF file, and `--fail-on` |
-| 0.30 to 0.60 | Kept for review, on a separate sheet of the report |
+| 0.30 to 0.60 | Kept for review: the "Repo - Revisão" sheet of the Excel report and the **IN REVIEW** counter in the GUI |
 | Below 0.30 | Discarded |
 
 `--paranoid` promotes the review band to findings. Use it for one-off audits, such as a suspected leak or an old repository. In everyday CI it only adds noise.

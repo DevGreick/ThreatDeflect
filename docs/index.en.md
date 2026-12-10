@@ -28,7 +28,7 @@ threatdeflect repo .
 | Score | Outcome |
 |---|---|
 | 0.60 or higher | Becomes a finding: goes into the report, the SARIF file, and `--fail-on` |
-| 0.30 to 0.60 | Stays in review, on a separate report sheet and in the GUI counter |
+| 0.30 to 0.60 | Stays in review: the "Repo - Revisão" sheet of the Excel report and the **IN REVIEW** counter in the GUI |
 | Below 0.30 | Discarded |
 
 Paranoid mode treats the review band as findings. In the CLI it is `--paranoid` (see [Finding Confidence](cli-reference.md#finding-confidence)); in the GUI, the [Paranoid mode](gui-guide.md#paranoid-mode) checkbox.

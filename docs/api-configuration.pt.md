@@ -5,12 +5,12 @@
 | Serviço | Necessidade | O que habilita |
 |---------|-------------|----------------|
 | **VirusTotal** | Obrigatória | Reputação de IPs, URLs e arquivos |
-| **GitHub** | Recomendada | Analise de repositórios (rate limit 5000 req/hr) |
-| **GitLab** | Recomendada | Analise de repositórios GitLab |
+| **GitHub** | Recomendada | Análise de repositórios (rate limit 5000 req/hr) |
+| **GitLab** | Recomendada | Análise de repositórios GitLab |
 | **AbuseIPDB** | Opcional | Score de abuso de IPs |
 | **Shodan** | Opcional | Portas abertas e serviços |
 | **URLHaus** | Opcional | URLs usadas para distribuir malware |
-| **MalwareBazaar** | Opcional | Identificacao de ameaças por hash |
+| **MalwareBazaar** | Opcional | Identificação de ameaças por hash |
 | **Ollama** | Opcional | Resumos automáticos com IA local |
 
 ---
@@ -21,7 +21,7 @@
 
 1. Crie uma conta em [virustotal.com](https://www.virustotal.com)
 2. Acesse seu perfil e copie a API Key
-3. Plano gratuito: 500 requisicoes/dia
+3. Plano gratuito: 500 requisições/dia
 
 ### GitHub
 
@@ -43,13 +43,13 @@
 ### Shodan
 
 1. Crie conta em [shodan.io](https://www.shodan.io)
-2. A API Key esta no dashboard
+2. A API Key está no dashboard
 3. Plano gratuito disponível
 
 ### URLHaus
 
 1. Registre-se em [urlhaus.abuse.ch](https://urlhaus.abuse.ch)
-2. A API e gratuita e sem limite
+2. A API é gratuita e sem limite
 
 ### MalwareBazaar
 

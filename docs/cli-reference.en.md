@@ -88,7 +88,8 @@ threatdeflect repo TARGET [TARGET...] [OPTIONS]
 | `TARGET` | A GitHub or GitLab repository URL, or a local folder path |
 | `--output`, `-o` | Report path (default: `Analise_Repositorios.xlsx`) |
 | `--ai` | Ollama model for the summary |
-| `--paranoid`, `-p` | Also report medium-confidence items as findings |
+| `--paranoid`, `-p` | Also report medium-confidence items as findings, and disregard the repository's own exclusions |
+| `--offline` | Skip external services: dependencies and URLs are not sent to OSV, VirusTotal, or URLhaus |
 | `--fail-on` | Exit with code 2 when a finding at or above this severity exists: `critical`, `high`, `medium`, `low`, or `none` (default) |
 | `--sarif` | Also write findings as SARIF 2.1.0 to this path |
 
@@ -102,7 +103,19 @@ Every finding gets a confidence score from 0 to 1, based on its context: test or
 | 0.30 to 0.60 | Kept for review: the "Repo - Revisão" sheet of the Excel report and the **IN REVIEW** counter in the GUI |
 | Below 0.30 | Discarded |
 
-`--paranoid` promotes the review band to findings. Use it for one-off audits, such as a suspected leak or an old repository. In everyday CI it only adds noise.
+`--paranoid` promotes the review band to findings and disregards exclusions that come from the repository itself: its `.threatdeflectignore` and, for local folders, its `.gitignore`. Without it, the log tells you how many files and findings those exclusions hid. Use it for one-off audits, such as a suspected leak, an old repository, or third-party code. In everyday CI it only adds noise.
+
+### Third-Party Code
+
+ThreatDeflect only reads files. It never runs anything from the repository, never installs dependencies, and never follows symbolic links. For third-party code, prefer the URL, which reads through the API without downloading the repository, and combine `--paranoid` with `--offline`:
+
+```bash
+threatdeflect repo https://github.com/org/suspicious-repo --paranoid --offline
+```
+
+`--offline` only skips the vulnerable-dependency check and URL reputation; secret and suspicious-pattern detection works the same. Zero findings means no rule fired, not that the code is safe to run.
+
+Antivirus software with real-time protection, such as Microsoft Defender, scans every file a program reads. If the folder holds known malware, it may raise an alert or quarantine the file during the analysis. That is the antivirus doing its job: the file was already on disk, and reading it runs nothing. A quarantined file is left out of the analysis.
 
 ### Examples
 

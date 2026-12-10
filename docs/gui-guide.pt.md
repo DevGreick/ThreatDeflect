@@ -76,7 +76,16 @@ Cada achado recebe uma nota de confiança de 0 a 1, calculada pelo contexto: arq
 | De 0,30 a 0,60 | Fica em revisão: aba "Repo - Revisão" do Excel e contador **EM REVISÃO** |
 | Abaixo de 0,30 | É descartado |
 
-Marque **Modo paranoico**, na aba **Análise de Repositórios**, para tratar a faixa de revisão como achado. A cobertura aumenta, e o falso positivo também. Use em auditorias pontuais, como suspeita de vazamento ou repositório antigo, e deixe desligado no CI do dia a dia. Na CLI, o mesmo efeito vem do `--paranoid` (ou `-p`), descrito em [Confiança dos achados](cli-reference.md#confianca-dos-achados).
+Marque **Modo paranoico**, na aba **Análise de Repositórios**, para tratar a faixa de revisão como achado. A cobertura aumenta, e o falso positivo também. O modo também desconsidera o `.threatdeflectignore` do repositório e, em pasta local, o `.gitignore`: em código de terceiros, esses arquivos podem ter sido escritos para esconder alguma coisa. Fora dele, o log avisa quantos arquivos e achados essas exclusões esconderam. Use em auditorias pontuais, como suspeita de vazamento, repositório antigo ou código de terceiros, e deixe desligado no CI do dia a dia. Na CLI, o mesmo efeito vem do `--paranoid` (ou `-p`), descrito em [Confiança dos achados](cli-reference.md#confianca-dos-achados).
+
+### Modo offline
+
+Por padrão, a análise consulta serviços externos: as dependências vão para o OSV, e as URLs achadas no código vão para o VirusTotal e o URLhaus. Marque **Modo offline** para não mandar nada disso para fora. A busca por segredos e padrões suspeitos continua igual; só ficam de fora a checagem de dependências vulneráveis e a reputação das URLs. O resumo por IA continua disponível, porque roda no Ollama da sua máquina. Na CLI, use `--offline`.
+
+!!! tip "Código de terceiros"
+    O ThreatDeflect só lê os arquivos. Ele não executa nada do repositório, não instala dependências e não segue links simbólicos. Para código de terceiros, prefira colar a URL, que lê pela API sem baixar o repositório, e marque **Modo paranoico** e **Modo offline**. Zero achados quer dizer que nenhuma regra disparou, não que o código é seguro para rodar.
+
+    Um antivírus com proteção em tempo real, como o Microsoft Defender, verifica cada arquivo que um programa lê. Se a pasta tiver malware conhecido, ele pode alertar ou pôr o arquivo em quarentena no meio da análise. É o antivírus fazendo o trabalho dele: o arquivo já estava no disco, e a leitura não executa nada. O arquivo em quarentena fica fora da análise.
 
 ---
 

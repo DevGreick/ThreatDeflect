@@ -76,7 +76,16 @@ Every finding gets a confidence score from 0 to 1, based on context: test or exa
 | 0.30 to 0.60 | Kept for review: the "Repo - Revisão" sheet of the Excel report and the **IN REVIEW** counter |
 | Below 0.30 | Discarded |
 
-Check **Paranoid mode**, on the **Repository Analysis** tab, to treat the review band as findings. Coverage goes up, and so do false positives. Use it for one-off audits, such as a suspected leak or an old repository, and keep it off in everyday CI. In the CLI, the same effect comes from `--paranoid` (or `-p`), described in [Finding Confidence](cli-reference.md#finding-confidence).
+Check **Paranoid mode**, on the **Repository Analysis** tab, to treat the review band as findings. Coverage goes up, and so do false positives. It also disregards the repository's own `.threatdeflectignore` and, for local folders, its `.gitignore`: in third-party code, those files may have been written to hide something. Outside paranoid mode, the log tells you how many files and findings those exclusions hid. Use it for one-off audits, such as a suspected leak, an old repository, or third-party code, and keep it off in everyday CI. In the CLI, the same effect comes from `--paranoid` (or `-p`), described in [Finding Confidence](cli-reference.md#finding-confidence).
+
+### Offline Mode
+
+By default, the analysis queries external services: dependencies go to OSV, and URLs found in the code go to VirusTotal and URLhaus. Check **Offline mode** to keep all of that on your machine. Secret and suspicious-pattern detection works the same; only the vulnerable-dependency check and URL reputation are skipped. The AI summary still works, since it runs on your local Ollama. In the CLI, use `--offline`.
+
+!!! tip "Third-party code"
+    ThreatDeflect only reads files. It never runs anything from the repository, never installs dependencies, and never follows symbolic links. For third-party code, prefer pasting the URL, which reads through the API without downloading the repository, and check **Paranoid mode** and **Offline mode**. Zero findings means no rule fired, not that the code is safe to run.
+
+    Antivirus software with real-time protection, such as Microsoft Defender, scans every file a program reads. If the folder holds known malware, it may raise an alert or quarantine the file during the analysis. That is the antivirus doing its job: the file was already on disk, and reading it runs nothing. A quarantined file is left out of the analysis.
 
 ---
 

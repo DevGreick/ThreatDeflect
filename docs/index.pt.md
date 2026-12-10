@@ -31,7 +31,7 @@ threatdeflect repo .
 | De 0,30 a 0,60 | Fica em revisão: aba "Repo - Revisão" do Excel e contador **EM REVISÃO** na GUI |
 | Abaixo de 0,30 | É descartado |
 
-O modo paranoico trata a faixa de revisão como achado. Na CLI, é o `--paranoid` (veja [Confiança dos achados](cli-reference.md#confianca-dos-achados)); na GUI, a caixa [Modo paranoico](gui-guide.md#modo-paranoico).
+O modo paranoico trata a faixa de revisão como achado e desconsidera as exclusões do próprio repositório. Na CLI, é o `--paranoid` (veja [Confiança dos achados](cli-reference.md#confianca-dos-achados)); na GUI, a caixa [Modo paranoico](gui-guide.md#modo-paranoico).
 
 ## Destaques
 
@@ -39,6 +39,7 @@ O modo paranoico trata a faixa de revisão como achado. Na CLI, é o `--paranoid
 - **Engine em Rust**: a detecção de segredos roda em código nativo, ligado ao Python via PyO3.
 - **Pronto para CI**: `--fail-on` barra o pipeline e `--sarif` gera o arquivo para o GitHub Code Scanning. O exemplo completo está em [Uso no CI](cli-reference.md#uso-no-ci).
 - **IA local**: resumo executivo com Ollama, sem mandar dados para a nuvem.
+- **Só lê, nunca executa**: nada do repositório analisado é executado, e o modo offline não manda dependências nem URLs para serviços externos. Veja [Código de terceiros](cli-reference.md#codigo-de-terceiros).
 - **Relatórios**: Excel e PDF.
 - **Chaves protegidas**: ficam no keyring do sistema. Arquivos nunca são enviados, só o hash.
 - **Bilíngue**: português e inglês, na CLI e na GUI.

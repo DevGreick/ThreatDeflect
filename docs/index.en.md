@@ -31,7 +31,7 @@ threatdeflect repo .
 | 0.30 to 0.60 | Stays in review: the "Repo - Revisão" sheet of the Excel report and the **IN REVIEW** counter in the GUI |
 | Below 0.30 | Discarded |
 
-Paranoid mode treats the review band as findings. In the CLI it is `--paranoid` (see [Finding Confidence](cli-reference.md#finding-confidence)); in the GUI, the [Paranoid mode](gui-guide.md#paranoid-mode) checkbox.
+Paranoid mode treats the review band as findings and disregards the repository's own exclusions. In the CLI it is `--paranoid` (see [Finding Confidence](cli-reference.md#finding-confidence)); in the GUI, the [Paranoid mode](gui-guide.md#paranoid-mode) checkbox.
 
 ## Highlights
 
@@ -39,6 +39,7 @@ Paranoid mode treats the review band as findings. In the CLI it is `--paranoid` 
 - **Rust engine**: secret detection runs as native code, bound to Python via PyO3.
 - **CI ready**: `--fail-on` gates the pipeline and `--sarif` writes the file for GitHub code scanning. The full example is in [CI Usage](cli-reference.md#ci-usage).
 - **Local AI**: executive summaries with Ollama, no data sent to the cloud.
+- **Reads, never runs**: nothing from the scanned repository is executed, and offline mode sends no dependencies or URLs to external services. See [Third-Party Code](cli-reference.md#third-party-code).
 - **Reports**: Excel and PDF.
 - **Protected keys**: stored in the system keyring. Files are never uploaded, only the hash.
 - **Bilingual**: Portuguese and English, in the CLI and the GUI.

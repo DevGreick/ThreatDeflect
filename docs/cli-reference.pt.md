@@ -88,7 +88,8 @@ threatdeflect repo ALVO [ALVO...] [OPÇÕES]
 | `ALVO` | URL de um repositório GitHub ou GitLab, ou caminho de uma pasta local |
 | `--output`, `-o` | Caminho do relatório (padrão: `Analise_Repositorios.xlsx`) |
 | `--ai` | Modelo do Ollama para gerar o resumo |
-| `--paranoid`, `-p` | Trata como achado também os itens de confiança intermediária |
+| `--paranoid`, `-p` | Trata como achado também os itens de confiança intermediária e desconsidera as exclusões do próprio repositório |
+| `--offline` | Não consulta serviços externos: dependências e URLs não vão para o OSV, o VirusTotal e o URLhaus |
 | `--fail-on` | Encerra com código 2 se houver achado desta severidade ou maior: `critical`, `high`, `medium`, `low` ou `none` (padrão) |
 | `--sarif` | Grava também os achados em SARIF 2.1.0 neste caminho |
 
@@ -102,7 +103,19 @@ Cada achado recebe uma nota de confiança de 0 a 1, calculada pelo contexto: arq
 | De 0,30 a 0,60 | Fica em revisão: aba "Repo - Revisão" do Excel e contador **EM REVISÃO** na GUI |
 | Abaixo de 0,30 | É descartado |
 
-O `--paranoid` promove a faixa de revisão a achado. Use em auditorias pontuais, como suspeita de vazamento ou repositório antigo. No CI do dia a dia, ele só aumenta o ruído.
+O `--paranoid` promove a faixa de revisão a achado e desconsidera as exclusões que vêm do próprio repositório: o `.threatdeflectignore` e, em pasta local, o `.gitignore`. Sem ele, o log avisa quantos arquivos e achados essas exclusões esconderam. Use em auditorias pontuais, como suspeita de vazamento, repositório antigo ou código de terceiros. No CI do dia a dia, ele só aumenta o ruído.
+
+### Código de terceiros
+
+O ThreatDeflect só lê os arquivos. Ele não executa nada do repositório, não instala dependências e não segue links simbólicos. Para código de terceiros, prefira a URL, que lê pela API sem baixar o repositório, e junte `--paranoid` com `--offline`:
+
+```bash
+threatdeflect repo https://github.com/org/repo-suspeito --paranoid --offline
+```
+
+O `--offline` deixa de fora só a checagem de dependências vulneráveis e a reputação das URLs; a busca por segredos e padrões suspeitos continua igual. Zero achados quer dizer que nenhuma regra disparou, não que o código é seguro para rodar.
+
+Um antivírus com proteção em tempo real, como o Microsoft Defender, verifica cada arquivo que um programa lê. Se a pasta tiver malware conhecido, ele pode alertar ou pôr o arquivo em quarentena no meio da análise. É o antivírus fazendo o trabalho dele: o arquivo já estava no disco, e a leitura não executa nada. O arquivo em quarentena fica fora da análise.
 
 ### Exemplos
 

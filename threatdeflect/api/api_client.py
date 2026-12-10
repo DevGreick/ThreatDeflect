@@ -5,10 +5,11 @@ import base64
 import socket
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import urlparse, quote, quote_plus
-from typing import Optional, Dict, Any, List, Callable
+from typing import Optional, Dict, Any, List
 
 import requests
 

@@ -29,12 +29,11 @@ def iter_completed(
     completed: "queue.SimpleQueue[Future[T]]" = queue.SimpleQueue()
     for future in pending:
         future.add_done_callback(completed.put)
-    timeout = poll_interval if cancel_check is not None else None
     remaining = len(pending)
     while remaining:
         raise_if_cancelled(cancel_check)
         try:
-            future = completed.get(timeout=timeout)
+            future = completed.get(timeout=poll_interval)
         except queue.Empty:
             continue
         remaining -= 1
@@ -47,14 +46,11 @@ def cancellable_executor(max_workers: int) -> Iterator[ThreadPoolExecutor]:
     cancelled = False
     try:
         yield executor
-    except InterruptedException:
+    except (InterruptedException, KeyboardInterrupt):
         cancelled = True
         raise
     finally:
-        if cancelled:
-            executor.shutdown(wait=False, cancel_futures=True)
-        else:
-            executor.shutdown(wait=True)
+        executor.shutdown(wait=not cancelled, cancel_futures=cancelled)
 
 
 def run_cancellable(cancel_check: CancelCheck, func: Callable[..., T], *args: Any) -> T:

@@ -1,3 +1,4 @@
+import _thread
 import threading
 import time
 from pathlib import Path
@@ -106,6 +107,36 @@ def test_run_cancellable_abandons_a_blocking_call(release: threading.Event) -> N
     with pytest.raises(InterruptedException):
         run_cancellable(slow.started.is_set, slow)
     assert slow.elapsed() < CANCEL_DEADLINE
+
+
+def test_ctrl_c_does_not_wait_for_blocked_tasks(release: threading.Event) -> None:
+    slow = SlowCall(release)
+    started_at = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        with cancellable_executor(max_workers=1) as executor:
+            running = executor.submit(slow)
+            queued = executor.submit(slow)
+            assert slow.started.wait(BLOCK_SECONDS)
+            raise KeyboardInterrupt
+    assert time.monotonic() - started_at < CANCEL_DEADLINE
+    assert queued.cancelled()
+    assert not running.done()
+
+
+def test_ctrl_c_is_noticed_while_waiting_without_cancel_check(release: threading.Event) -> None:
+    slow = SlowCall(release)
+    interrupt = threading.Timer(0.3, _thread.interrupt_main)
+    started_at = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        with cancellable_executor(max_workers=1) as executor:
+            future = executor.submit(slow)
+            assert slow.started.wait(BLOCK_SECONDS)
+            interrupt.start()
+            try:
+                list(iter_completed([future], None))
+            finally:
+                interrupt.cancel()
+    assert time.monotonic() - started_at < CANCEL_DEADLINE
 
 
 def test_ioc_analysis_cancels_while_lookups_are_blocked(

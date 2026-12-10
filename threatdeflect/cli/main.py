@@ -3,8 +3,9 @@
 import logging
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 import configparser
+import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NoReturn, Optional
 from textwrap import dedent
 import sys  # ADICIONADO
 
@@ -253,6 +254,22 @@ def cli_log_callback(message: str) -> None:
     console.log(f"[dim]{T('cli_log_engine_prefix')}[/] {message}")
 
 
+INTERRUPTED_EXIT_CODE = 130
+
+
+def _terminate(code: int) -> NoReturn:
+    os._exit(code)
+
+
+def _exit_on_interrupt() -> NoReturn:
+    console.print(f"\n[bold yellow]{T('cli_analysis_cancelled')}[/]")
+    for handler in logging.getLogger().handlers:
+        handler.flush()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    _terminate(INTERRUPTED_EXIT_CODE)
+
+
 @app.command(
     name="ioc",
     help=T('cli_ioc_command_help'),
@@ -316,6 +333,8 @@ def analyze_iocs(
     except AnalysisError:
         console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
         raise typer.Exit(code=1)
+    except KeyboardInterrupt:
+        _exit_on_interrupt()
 
 file_examples = dedent(f"""
     [bold]{T('cli_examples_title')}[/bold]
@@ -382,6 +401,8 @@ def analyze_files(
     except AnalysisError:
         console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
         raise typer.Exit(code=1)
+    except KeyboardInterrupt:
+        _exit_on_interrupt()
 
 FAIL_ON_LEVELS = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
@@ -494,6 +515,8 @@ def analyze_repos(
     except AnalysisError:
         console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
         raise typer.Exit(code=1)
+    except KeyboardInterrupt:
+        _exit_on_interrupt()
 
     if fail_on_key != "none" and worst_rank <= FAIL_ON_LEVELS[fail_on_key]:
         console.print(f"[bold red]{T('cli_repo_fail_on_triggered', severity=fail_on_key.upper())}[/]")

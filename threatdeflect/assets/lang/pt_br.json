@@ -82,6 +82,7 @@
     "cli_warning_prefix": "Aviso:",
     "cli_warning_no_valid_targets": "Nenhum alvo válido encontrado. Verifique se os inputs são IPs públicos ou URLs válidas.",
     "cli_analysis_failed": "A análise falhou. Verifique o arquivo threatdeflect.log para detalhes.",
+    "cli_analysis_cancelled": "Análise cancelada pelo usuário.",
     "cli_repo_command_help": "Escaneia repositórios Git em busca de ameaças de segurança e segredos.\n\nClona o repositório, escaneia por segredos hardcoded (chaves de API, tokens, senhas), comandos suspeitos, e extrai IOCs (IPs/URLs) encontrados no código. Dependências também são catalogadas.\n\n[dim]Suporte: URLs GitHub e GitLab (públicas e privadas com token configurado).[/dim]",
     "cli_repo_arg_urls_help": "Um ou mais repositórios para analisar: URLs GitHub/GitLab, atalho dono/repo ou diretório local (./projeto, /caminho/absoluto).",
     "cli_repo_option_output_help": "Caminho do relatório Excel. [default: Analise_Repositorios.xlsx]",

@@ -56,7 +56,7 @@ def test_start_repo_analysis_flow(MockRepoAnalysisWorker, qtbot, app, monkeypatc
     app.repo_url_input.setPlainText("https://github.com/user/repo")
     qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
 
-    MockRepoAnalysisWorker.assert_called_once_with(["https://github.com/user/repo"], str(safe_report_path), include_low_confidence=False)
+    MockRepoAnalysisWorker.assert_called_once_with(["https://github.com/user/repo"], str(safe_report_path), include_low_confidence=False, offline=False)
     mock_worker_instance.start.assert_called_once()
 
 @patch('threatdeflect.ui.main_gui.FileAnalysisWorker')
@@ -141,8 +141,21 @@ def test_local_paranoid_scan_skips_github_check(MockRepoAnalysisWorker, qtbot, a
     app.chk_paranoid.setChecked(True)
     qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
     rate_check.assert_not_called()
-    MockRepoAnalysisWorker.assert_called_once_with([str(project.resolve())], str(report), include_low_confidence=True)
+    MockRepoAnalysisWorker.assert_called_once_with([str(project.resolve())], str(report), include_low_confidence=True, offline=False)
     assert app.status_dot.active
+
+
+@patch("threatdeflect.ui.main_gui.RepoAnalysisWorker")
+def test_offline_checkbox_reaches_worker(MockRepoAnalysisWorker, qtbot, app, monkeypatch, tmp_path):
+    report = tmp_path / "report.xlsx"
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr("PySide6.QtWidgets.QFileDialog.getSaveFileName", lambda *a, **k: (str(report), None))
+    monkeypatch.setattr(app, "_check_rate_limit_before_scan", MagicMock(return_value=True))
+    app.repo_url_input.setPlainText(str(project))
+    app.chk_offline.setChecked(True)
+    qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
+    MockRepoAnalysisWorker.assert_called_once_with([str(project.resolve())], str(report), include_low_confidence=False, offline=True)
 
 
 def test_results_panel_orders_and_counts(app):

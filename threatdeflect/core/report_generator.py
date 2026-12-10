@@ -44,6 +44,15 @@ def xml_escape(value: str) -> str:
     return _html_escape(value, quote=False)
 
 
+def inline_markup(text: str) -> str:
+    escaped = re.sub(r"&lt;br\s*/?&gt;", "<br/>", xml_escape(text), flags=re.IGNORECASE)
+    return re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", escaped)
+
+
+def pdf_text(value: Any) -> str:
+    return xml_escape(str(value))
+
+
 class ReportGenerator:
     """Gera relatórios em Excel e PDF a partir dos resultados da análise."""
 
@@ -349,8 +358,8 @@ class ReportGenerator:
 
         for row_num, (ip, results) in enumerate(self.ip_results.items(), 2):
             ws.write(f'A{row_num}', defang_ioc(ip), formats['cell'])
-            ws.write(f'B{row_num}', f'https://www.virustotal.com/gui/ip-address/{ip}', formats['cell'])
-            ws.write(f'C{row_num}', f'https://www.abuseipdb.com/check/{ip}', formats['cell'])
+            ws.write_url(f'B{row_num}', f'https://www.virustotal.com/gui/ip-address/{ip}', formats['cell'])
+            ws.write_url(f'C{row_num}', f'https://www.abuseipdb.com/check/{ip}', formats['cell'])
             
             vt_malicious = safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious')
             ws.write(f'D{row_num}', vt_malicious if vt_malicious is not None else "Falha", formats['score_high'] if vt_malicious and vt_malicious > 0 else formats['cell'])
@@ -407,7 +416,7 @@ class ReportGenerator:
             else:
                 ws.write(f'A{row_num}', defang_ioc(url), formats['wrap'])
             
-            ws.write(f'B{row_num}', vt_link, formats['cell'])
+            ws.write_url(f'B{row_num}', vt_link, formats['cell'])
             
             if vt_malicious is not None:
                 style = formats['score_high'] if vt_malicious > 0 else formats['cell']
@@ -435,7 +444,7 @@ class ReportGenerator:
         for row_num, (f_hash, results) in enumerate(self.file_results.items(), 2):
             ws.write(f'A{row_num}', results.get('filename', 'N/A'), formats['cell'])
             ws.write(f'B{row_num}', f_hash, formats['cell'])
-            ws.write(f'C{row_num}', f'https://www.virustotal.com/gui/file/{f_hash}', formats['cell'])
+            ws.write_url(f'C{row_num}', f'https://www.virustotal.com/gui/file/{f_hash}', formats['cell'])
             
             vt_malicious = safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious')
             if safe_get(results, 'virustotal.error') == 'Not Found':
@@ -459,7 +468,7 @@ class ReportGenerator:
     def generate_excel(self, filepath: str) -> None:
         """Gera um relatório Excel completo com múltiplas planilhas."""
         try:
-            with xlsxwriter.Workbook(filepath) as workbook:
+            with xlsxwriter.Workbook(filepath, {"strings_to_formulas": False, "strings_to_urls": False}) as workbook:
                 formats = self._setup_excel_formats(workbook)
                 
                 if self.executive_summary:
@@ -561,17 +570,17 @@ class ReportGenerator:
             'MEDIUM': 'SeverityMedium', 'LOW': 'SeverityLow',
         }.get(upper)
         if style_name:
-            return Paragraph(f"<b>{text.strip()}</b>", styles[style_name])
-        return Paragraph(text.strip(), styles['TableCell'])
+            return Paragraph(f"<b>{xml_escape(text.strip())}</b>", styles[style_name])
+        return Paragraph(xml_escape(text.strip()), styles['TableCell'])
 
     def _build_ai_summary_story(self, summary_text: str, styles: Dict) -> List:
         story = []
         if not summary_text or summary_text.strip().lower().startswith(("erro:", "falha:", "não foi possível")):
             error_style = ParagraphStyle(name='ErrorStyle', parent=styles['Normal'], textColor=colors.red)
-            story.append(Paragraph(summary_text or "A IA não retornou uma resposta.", error_style))
+            story.append(Paragraph(xml_escape(summary_text or "A IA não retornou uma resposta."), error_style))
             return story
 
-        lines = summary_text.replace('<br>', '<br/>').split('\n')
+        lines = summary_text.split('\n')
         i = 0
         while i < len(lines):
             line = lines[i].strip()
@@ -584,11 +593,11 @@ class ReportGenerator:
                     if re.match(r'^[|: -]+$', t_line):
                         continue
                     if idx == 0:
-                        cells = [Paragraph(re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', cell.strip()), styles['TableCellBold']) for cell in t_line.strip('|').split('|')]
+                        cells = [Paragraph(inline_markup(cell.strip()), styles['TableCellBold']) for cell in t_line.strip('|').split('|')]
                     else:
                         cells = []
                         for cell in t_line.strip('|').split('|'):
-                            cell_text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', cell.strip())
+                            cell_text = inline_markup(cell.strip())
                             if cell.strip().upper() in ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW'):
                                 cells.append(self._severity_cell_style(cell, styles))
                             else:
@@ -611,17 +620,16 @@ class ReportGenerator:
                     story.append(Spacer(1, 0.15 * inch))
                 continue
 
-            line = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', line)
             if line.startswith('### '):
-                story.append(Paragraph(line.lstrip('# ').strip(), styles['h3']))
+                story.append(Paragraph(inline_markup(line.lstrip('# ').strip()), styles['h3']))
             elif line.startswith('## '):
-                story.append(Paragraph(line.lstrip('# ').strip(), styles['h2']))
+                story.append(Paragraph(inline_markup(line.lstrip('# ').strip()), styles['h2']))
             elif line.startswith(('-', '•')) or re.match(r'^[0-9]+\.', line):
                 bullet_text = re.sub(r'^[0-9-•.]+\s*', '', line)
-                p_text = f"&nbsp;&nbsp;•&nbsp;&nbsp;{bullet_text}"
+                p_text = f"&nbsp;&nbsp;•&nbsp;&nbsp;{inline_markup(bullet_text)}"
                 story.append(Paragraph(p_text, styles['Justify']))
             elif line:
-                story.append(Paragraph(line, styles['Justify']))
+                story.append(Paragraph(inline_markup(line), styles['Justify']))
             else:
                 story.append(Spacer(1, 0.08 * inch))
             i += 1
@@ -642,11 +650,11 @@ class ReportGenerator:
             story.extend([Paragraph("<b>IPs Analisados</b>", styles['h3']), Spacer(1, 0.1*inch)])
             header = [Paragraph(h, styles['TableCellBold']) for h in ['IP', 'VT Det.', 'Abuse Score', 'País', 'Provedor']]
             data = [header] + [[
-                Paragraph(defang_ioc(ip), styles['TableCell']),
-                Paragraph(str(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
-                Paragraph(str(safe_get(res, 'abuseipdb.data.abuseConfidenceScore', 'N/A')), styles['TableCell']),
-                Paragraph(safe_get(res, 'abuseipdb.data.countryCode', 'N/A'), styles['TableCell']),
-                Paragraph(safe_get(res, 'virustotal.data.attributes.as_owner', 'N/A'), styles['TableCell'])
+                Paragraph(pdf_text(defang_ioc(ip)), styles['TableCell']),
+                Paragraph(pdf_text(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
+                Paragraph(pdf_text(safe_get(res, 'abuseipdb.data.abuseConfidenceScore', 'N/A')), styles['TableCell']),
+                Paragraph(pdf_text(safe_get(res, 'abuseipdb.data.countryCode', 'N/A')), styles['TableCell']),
+                Paragraph(pdf_text(safe_get(res, 'virustotal.data.attributes.as_owner', 'N/A')), styles['TableCell'])
             ] for ip, res in self.ip_results.items()]
             table = Table(data, colWidths=[1.2*inch, 0.6*inch, 0.8*inch, 0.5*inch, 3*inch], hAlign='LEFT'); table.setStyle(style)
             story.extend([table, Spacer(1, 0.2*inch)])
@@ -661,9 +669,9 @@ class ReportGenerator:
                     url_text = f"⚠️ ({warning_type}) {url_text}"
                 
                 row = [
-                    Paragraph(url_text, styles['TableCell']),
-                    Paragraph(str(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
-                    Paragraph(safe_get(res, 'urlhaus.url_status', 'N/A'), styles['TableCell'])
+                    Paragraph(pdf_text(url_text), styles['TableCell']),
+                    Paragraph(pdf_text(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
+                    Paragraph(pdf_text(safe_get(res, 'urlhaus.url_status', 'N/A')), styles['TableCell'])
                 ]
                 data.append(row)
             
@@ -674,10 +682,10 @@ class ReportGenerator:
             story.extend([Paragraph("<b>Arquivos Analisados</b>", styles['h3']), Spacer(1, 0.1*inch)])
             header = [Paragraph(h, styles['TableCellBold']) for h in ['Arquivo', 'SHA256', 'VT Det.', 'Ameaça (MB)']]
             data = [header] + [[
-                Paragraph(defang_ioc(res.get('filename', 'N/A')), styles['TableCell']),
-                Paragraph(f'{f_hash[:20]}...', styles['TableCell']),
-                Paragraph(str(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
-                Paragraph(safe_get(res, 'malwarebazaar.data.0.signature', 'N/A'), styles['TableCell'])
+                Paragraph(pdf_text(defang_ioc(res.get('filename', 'N/A'))), styles['TableCell']),
+                Paragraph(pdf_text(f'{f_hash[:20]}...'), styles['TableCell']),
+                Paragraph(pdf_text(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
+                Paragraph(pdf_text(safe_get(res, 'malwarebazaar.data.0.signature', 'N/A')), styles['TableCell'])
             ] for f_hash, res in self.file_results.items()]
             table = Table(data, colWidths=[2.3*inch, 2.3*inch, 0.7*inch, 1.7*inch], hAlign='LEFT'); table.setStyle(style)
             story.extend([table, Spacer(1, 0.2*inch)])
@@ -710,7 +718,7 @@ class ReportGenerator:
             ])
         
         for url, warning_type in self.spoofing_warnings.items():
-            story.append(Paragraph(f"•&nbsp;&nbsp;<b>[{warning_type}]</b>: {defang_ioc(url)}", styles['Normal']))
+            story.append(Paragraph(f"•&nbsp;&nbsp;<b>[{pdf_text(warning_type)}]</b>: {pdf_text(defang_ioc(url))}", styles['Normal']))
             
         story.append(Spacer(1, 0.3 * inch))
         return story

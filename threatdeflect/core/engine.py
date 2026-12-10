@@ -129,6 +129,7 @@ def run_repo_analysis(
     progress_callback: ProgressCallback = None,
     include_low_confidence: bool = False,
     cancel_check: CancelCheck = None,
+    offline: bool = False,
 ) -> Dict[str, Any]:
     try:
         api_client = ApiClient()
@@ -149,7 +150,7 @@ def run_repo_analysis(
 
             analyzer = RepositoryAnalyzer(
                 repo_url, api_client, log_callback, cached_data,
-                include_low_confidence=include_low_confidence, cancel_check=cancel_check,
+                include_low_confidence=include_low_confidence, cancel_check=cancel_check, offline=offline,
             )
             
             try:

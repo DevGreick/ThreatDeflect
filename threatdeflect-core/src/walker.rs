@@ -25,6 +25,10 @@ const MAX_FILE_SIZE: u64 = 1_048_576; // 1MB
 /// Walks a directory respecting `.gitignore`, `.ignore`, and built-in skip lists.
 /// Returns a list of file paths suitable for scanning.
 pub fn list_scannable_files(root: &Path) -> Result<Vec<PathBuf>, AnalyzerError> {
+    list_scannable_files_with(root, true)
+}
+
+pub fn list_scannable_files_with(root: &Path, respect_ignore_files: bool) -> Result<Vec<PathBuf>, AnalyzerError> {
     if !root.is_dir() {
         return Err(AnalyzerError::IoError {
             path: root.to_string_lossy().to_string(),
@@ -34,9 +38,12 @@ pub fn list_scannable_files(root: &Path) -> Result<Vec<PathBuf>, AnalyzerError> 
 
     let walker = WalkBuilder::new(root)
         .hidden(false)
-        .git_ignore(true)
-        .git_global(true)
-        .git_exclude(true)
+        .follow_links(false)
+        .ignore(respect_ignore_files)
+        .parents(respect_ignore_files)
+        .git_ignore(respect_ignore_files)
+        .git_global(respect_ignore_files)
+        .git_exclude(respect_ignore_files)
         .build();
 
     let skip_dirs: std::collections::HashSet<&str> = DEFAULT_SKIP_DIRS.iter().copied().collect();
@@ -49,11 +56,11 @@ pub fn list_scannable_files(root: &Path) -> Result<Vec<PathBuf>, AnalyzerError> 
             continue;
         };
 
-        let path = entry.path();
-
-        if path.is_dir() {
+        if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
+
+        let path = entry.path();
 
         let relative = path.strip_prefix(root).unwrap_or(path);
         if let Some(parent) = relative.parent() {
@@ -71,10 +78,11 @@ pub fn list_scannable_files(root: &Path) -> Result<Vec<PathBuf>, AnalyzerError> 
             }
         }
 
-        if let Ok(meta) = path.metadata() {
-            if meta.len() > MAX_FILE_SIZE {
-                continue;
-            }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.len() > MAX_FILE_SIZE {
+            continue;
         }
 
         files.push(path.to_path_buf());
@@ -114,6 +122,47 @@ mod tests {
         let names: Vec<_> = files.iter().filter_map(|p| p.file_name()?.to_str()).collect();
         assert!(names.contains(&"app.js"));
         assert!(!names.contains(&"index.js"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_list_files_never_returns_links_or_special_files() {
+        let outside = tempfile::tempdir().expect("create tempdir");
+        let secret = outside.path().join("credentials.py");
+        fs::write(&secret, "aws_secret_access_key = 'x'").expect("write");
+        fs::write(outside.path().join("inner.py"), "x = 1").expect("write");
+
+        let tmp = tempfile::tempdir().expect("create tempdir");
+        fs::write(tmp.path().join("app.py"), "x = 1").expect("write");
+        std::os::unix::fs::symlink(&secret, tmp.path().join("link.py")).expect("symlink");
+        std::os::unix::fs::symlink(outside.path(), tmp.path().join("linked_dir")).expect("symlink");
+        std::os::unix::fs::symlink("/dev/zero", tmp.path().join("zero.py")).expect("symlink");
+
+        for respect in [true, false] {
+            let files = list_scannable_files_with(tmp.path(), respect).expect("walk");
+            let names: Vec<_> = files.iter().filter_map(|p| p.file_name()?.to_str()).collect();
+            assert_eq!(names, vec!["app.py"]);
+        }
+    }
+
+    #[test]
+    fn test_ignore_files_can_be_disabled() {
+        let tmp = tempfile::tempdir().expect("create tempdir");
+        fs::create_dir(tmp.path().join(".git")).expect("mkdir");
+        fs::write(tmp.path().join(".gitignore"), "evil.js\n").expect("write");
+        fs::write(tmp.path().join(".ignore"), "hidden.py\n").expect("write");
+        fs::write(tmp.path().join("evil.js"), "eval(atob('x'))").expect("write");
+        fs::write(tmp.path().join("hidden.py"), "x = 1").expect("write");
+        fs::write(tmp.path().join("app.py"), "x = 1").expect("write");
+
+        let respected = list_scannable_files(tmp.path()).expect("walk");
+        assert!(respected.iter().any(|p| p.ends_with("app.py")));
+        assert!(!respected.iter().any(|p| p.ends_with("evil.js")));
+        assert!(!respected.iter().any(|p| p.ends_with("hidden.py")));
+
+        let everything = list_scannable_files_with(tmp.path(), false).expect("walk");
+        assert!(everything.iter().any(|p| p.ends_with("evil.js")));
+        assert!(everything.iter().any(|p| p.ends_with("hidden.py")));
     }
 
     #[test]

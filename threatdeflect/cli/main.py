@@ -4,6 +4,7 @@ import logging
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 import configparser
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, NoReturn, Optional
 from textwrap import dedent
@@ -237,6 +238,15 @@ def main_callback(
 ) -> None:
     pass
 console = Console()
+TERMINAL_UNSAFE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+LINE_BREAKS = re.compile(r"[\n\t]")
+
+
+def terminal_text(value: Any, keep_newlines: bool = False) -> str:
+    text = str(value)
+    if not keep_newlines:
+        text = LINE_BREAKS.sub(" ", text)
+    return TERMINAL_UNSAFE.sub(lambda match: f"\\u{ord(match.group()):04x}", text)
 
 
 config_app = typer.Typer(
@@ -251,7 +261,7 @@ app.add_typer(config_app)
 def cli_log_callback(message: str) -> None:
     """Callback para imprimir logs na consola, usado pelo engine."""
     logging.info(message)
-    console.log(f"[dim]{T('cli_log_engine_prefix')}[/] {message}")
+    console.log(f"[dim]{T('cli_log_engine_prefix')}[/] {escape(terminal_text(message))}")
 
 
 INTERRUPTED_EXIT_CODE = 130
@@ -325,7 +335,7 @@ def analyze_iocs(
             with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=ai_model)}...", spinner="moon"):
                 summary = engine.get_ai_summary(results, ai_model, cli_log_callback)
             console.rule(f"[bold magenta]{T('cli_summary_title', model=ai_model)}")
-            console.print(Markdown(summary))
+            console.print(Markdown(terminal_text(summary, keep_newlines=True)))
             console.rule()
 
     except NoValidTargetsError:
@@ -393,7 +403,7 @@ def analyze_files(
             with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=ai_model)}...", spinner="moon"):
                 summary = engine.get_ai_summary(results, ai_model, cli_log_callback)
             console.rule(f"[bold magenta]{T('cli_summary_title', model=ai_model)}")
-            console.print(Markdown(summary))
+            console.print(Markdown(terminal_text(summary, keep_newlines=True)))
             console.rule()
 
     except NoValidTargetsError:
@@ -430,15 +440,18 @@ def _print_repo_summary(results: Dict[str, Any]) -> int:
                 location = f"{location}:{finding['line']}"
             table.add_row(
                 f"[{SEVERITY_STYLE.get(severity, 'white')}]{severity}[/]",
-                finding.get("type", ""),
-                escape(location),
-                escape(str(finding.get("evidence", "") or "")),
+                escape(terminal_text(finding.get("type", ""))),
+                escape(terminal_text(location)),
+                escape(terminal_text(finding.get("evidence", "") or "")),
             )
         console.print(table)
         if len(ordered) > SUMMARY_ROWS:
             console.print(f"[dim]{T('cli_more_findings', count=len(ordered) - SUMMARY_ROWS)}[/]")
     if review_count:
         console.print(f"[dim]{T('cli_repo_review_pending', count=review_count)}[/]")
+    notes = [note for repo in results.get("repositories", []) for note in repo.get("notes", [])]
+    for note in dict.fromkeys(notes):
+        console.print(f"[yellow]{escape(terminal_text(note))}[/]")
     ranks = [SEVERITY_RANK.get(f.get("severity", ""), 9) for f in findings]
     return min(ranks) if ranks else 9
 
@@ -472,6 +485,10 @@ def analyze_repos(
         help=T('cli_repo_option_sarif_help'),
         writable=True, dir_okay=False
     ),
+    offline: bool = typer.Option(
+        False, "--offline",
+        help=T('cli_repo_option_offline_help')
+    ),
 ) -> None:
     fail_on_key = fail_on.strip().lower()
     if fail_on_key != "none" and fail_on_key not in FAIL_ON_LEVELS:
@@ -492,6 +509,7 @@ def analyze_repos(
 
             results = engine.run_repo_analysis(
                 valid_urls, output, cli_log_callback, progress_callback, include_low_confidence=paranoid,
+                offline=offline,
             )
 
         console.print(f"\n[bold green]{T('cli_analysis_success')}[/]")
@@ -510,7 +528,7 @@ def analyze_repos(
             with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=ai_model)}...", spinner="moon"):
                 summary = engine.get_ai_summary(results, ai_model, cli_log_callback)
             console.rule(f"[bold magenta]{T('cli_summary_title', model=ai_model)}")
-            console.print(Markdown(summary))
+            console.print(Markdown(terminal_text(summary, keep_newlines=True)))
             console.rule()
     except AnalysisError:
         console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")

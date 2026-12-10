@@ -5,6 +5,7 @@ import logging
 import os
 import posixpath
 import re
+import stat
 from collections import defaultdict
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -18,6 +19,7 @@ from threatdeflect.core.cancellation import (
     raise_if_cancelled,
     run_cancellable,
 )
+from threatdeflect.core.prompt_builder import UNTRUSTED_RULE, untrusted_field
 from threatdeflect.utils.utils import resource_path
 
 try:
@@ -29,6 +31,12 @@ except ImportError as e:
 ENGINE_VERSION = "precision-1"
 IGNORE_FILE_NAME = ".threatdeflectignore"
 LOCAL_MAX_FILE_SIZE = 1_048_576
+LOCAL_OPEN_FLAGS = (
+    os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+)
+LOCAL_READ_CHUNK = 65_536
+MAX_REPO_IGNORE_GLOBS = 200
+OFFLINE_NOTE = "Modo offline: dependências e URLs não foram consultadas no OSV, VirusTotal e URLhaus."
 
 SIGNAL_TYPES = frozenset({"High Entropy String", "Suspicious JS Keyword"})
 STRONG_EXECUTION_TYPES = frozenset({
@@ -53,7 +61,8 @@ HOOK_PAYLOAD_PATTERN = re.compile(
     r"(?i)\b(curl|wget|invoke-webrequest|iwr|invoke-expression|iex|certutil|bitsadmin|nc|ncat)\b"
     r"|node\s+-e\b|\beval\b|base64|powershell|https?://|\|\s*(?:ba|z)?sh\b|/dev/tcp/"
 )
-REMOTE_PIPE_PATTERN = re.compile(r"(?i)\b(curl|wget|fetch)\b[^|]*\|\s*(?:sudo\s+)?(sh|bash|zsh|node|python[23]?)\b")
+DOWNLOADER_WORD = re.compile(r"(?i)\b(curl|wget|fetch)\b")
+PIPED_SHELL = re.compile(r"(?i)\s*(?:sudo\s+)?(sh|bash|zsh|node|python[23]?)\b")
 URL_PATTERN = re.compile(r"https?://[^\s'\"|;)]+")
 LOCAL_HOOK_SCRIPT = re.compile(
     r"\b(?:node|sh|bash|python3?|ruby|perl)\s+(?:-\S+\s+)*([\w./-]+\.(?:js|cjs|mjs|sh|py|rb|pl))\b"
@@ -67,14 +76,14 @@ SECRET_KEY_NAME = re.compile(
     r"\bdsn\b|database_url|connection_?string|auth_?key|signing_?key|encryption_?key)"
 )
 NON_SECRET_KEY_NAME = re.compile(r"(?i)(_file$|_path$|_url_template|_length$|_ttl$|_expir|_timeout$|_name$|_header$|_field$|_param$|_env$)")
-CONFIG_LINE = re.compile(r"^\s*(?:-\s+)?(?:export\s+)?([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(.+?)\s*$")
+CONFIG_LINE = re.compile(r"^\s*(?:-\s+)?(?:export\s+)?([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(.+)$")
 I18N_HINTS = ("messages", "/i18n/", "/locale", "/lang/", "translation", "strings")
 CONFIG_YAML_PREFIXES = (
     "application", "database", "secrets", "docker-compose", "compose", "values", "settings", "credentials",
 )
 
 CREDENTIAL_FILE_PATTERNS: Dict[str, re.Pattern] = {
-    ".git-credentials": re.compile(r"https?://[^:\s/]+:([^@\s]+)@"),
+    ".git-credentials": re.compile(r"(?<!\S)https?://[^:\s/]+:([^@\s]+)@"),
     ".netrc": re.compile(r"(?i)\bpassword\s+(\S+)"),
     "_netrc": re.compile(r"(?i)\bpassword\s+(\S+)"),
     ".pgpass": re.compile(r"(?m)^[^:#\s]+:[^:\s]*:[^:\s]*:[^:\s]+:(\S+)$"),
@@ -105,6 +114,58 @@ ASSIGNED_VALUE = re.compile(
     r"""(?:=>|:=|[:=])\s*(?:"([^"]{4,})"|'([^']{4,})'|`([^`]{4,})`|["'`]?([^"'`\s,;]{4,}))"""
 )
 URL_PASSWORD = re.compile(r"://[^:/\s@]*:([^@\s/]{4,})@")
+
+
+def read_local_file(path: str, max_size: int = LOCAL_MAX_FILE_SIZE) -> Optional[bytes]:
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+        descriptor = os.open(path, LOCAL_OPEN_FLAGS)
+    except (OSError, ValueError):
+        return None
+    chunks: List[bytes] = []
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > max_size:
+            return None
+        remaining = max_size + 1
+        while remaining > 0:
+            chunk = os.read(descriptor, min(remaining, LOCAL_READ_CHUNK))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+    data = b"".join(chunks)
+    return data if len(data) <= max_size else None
+
+
+def display_path(path: str) -> str:
+    return os.fsencode(path).decode("utf-8", "replace")
+
+
+def strip_inline_comment(value: str) -> str:
+    index = value.find("#", 1)
+    while index != -1:
+        if value[index - 1].isspace():
+            return value[:index]
+        index = value.find("#", index + 1)
+    return value
+
+
+def pipes_download_into_shell(command: str) -> bool:
+    segments = command.split("|")
+    return any(
+        DOWNLOADER_WORD.search(before) is not None and PIPED_SHELL.match(after) is not None
+        for before, after in zip(segments, segments[1:])
+    )
+
+
+def _count(amount: int, singular: str, plural: str) -> str:
+    return f"{amount} {singular if amount == 1 else plural}"
 
 
 def _mask_token(token: str) -> str:
@@ -152,10 +213,17 @@ class RepositoryAnalyzer:
         cached_data: Optional[Dict[str, Any]] = None,
         include_low_confidence: bool = False,
         cancel_check: CancelCheck = None,
+        offline: bool = False,
     ) -> None:
         self.repo_url = repo_url
         self.api_client = api_client
         self.cancel_check = cancel_check
+        self.offline = offline
+        self.trust_repo_ignores = not include_low_confidence
+        self.repo_ignore_digest = "none"
+        self.repo_hidden_files = 0
+        self.repo_hidden_findings = 0
+        self.git_hidden_paths: List[str] = []
         self.results: Dict[str, Any] = {
             "url": repo_url, "risk_score": 0, "findings": [], "review": [], "notes": [],
             "dependencies": {}, "extracted_iocs": [], "stats": {},
@@ -219,6 +287,7 @@ class RepositoryAnalyzer:
     def _add_note(self, message: str) -> None:
         if message not in self.results["notes"]:
             self.results["notes"].append(message)
+            self._update_status(message)
 
     def _add_finding(self, description: str, file_path: str, finding_type: str, severity: Optional[str] = None, **extra: Any) -> None:
         final_severity = severity or self.severity_map.get(finding_type, "LOW")
@@ -231,7 +300,15 @@ class RepositoryAnalyzer:
         if not is_duplicate:
             self.results["findings"].append(finding)
 
+    def _register_repo_ignore(self, content: str) -> None:
+        if not self.trust_repo_ignores:
+            self._add_note(f"O {IGNORE_FILE_NAME} do repositório foi desconsiderado (modo paranoico).")
+            return
+        self.repo_ignore_digest = hashlib.sha256(content.encode("utf-8", "replace")).hexdigest()[:16]
+        self._load_ignore_file(content)
+
     def _load_ignore_file(self, content: str) -> None:
+        truncated = False
         for raw_line in content.splitlines():
             line = raw_line.split('#', 1)[0].strip()
             if not line:
@@ -240,10 +317,17 @@ class RepositoryAnalyzer:
                 self.ignored_fingerprints.add(line.split(":", 1)[1].strip().lower())
             elif line.lower().startswith("rule:"):
                 self.ignored_rules.add(line.split(":", 1)[1].strip().lower())
-            else:
+            elif len(self.ignore_globs) < MAX_REPO_IGNORE_GLOBS:
                 self.ignore_globs.append(line.lstrip("/"))
+            else:
+                truncated = True
+        if truncated:
+            self._add_note(
+                f"O {IGNORE_FILE_NAME} do repositório tem mais de {MAX_REPO_IGNORE_GLOBS} padrões de caminho; "
+                f"só os {MAX_REPO_IGNORE_GLOBS} primeiros foram aplicados."
+            )
 
-    def _is_path_ignored(self, path: str, name_lower: str) -> bool:
+    def _is_builtin_ignored(self, path: str, name_lower: str) -> bool:
         normalized = "/" + path.replace("\\", "/").lower()
         if any(pattern in normalized for pattern in self.ignore_dirs):
             return True
@@ -251,7 +335,22 @@ class RepositoryAnalyzer:
             for entry in self.ignore_files:
                 if name_lower == entry or (entry.startswith(".") and name_lower.endswith(entry)):
                     return True
+        return False
+
+    def _is_repo_ignored(self, path: str) -> bool:
         return any(fnmatch.fnmatch(path, glob) or fnmatch.fnmatch(path, glob.rstrip("/") + "/*") for glob in self.ignore_globs)
+
+    def _is_inspectable(self, name: str) -> bool:
+        name_lower = name.lower()
+        return (
+            any(name_lower.endswith(ext.lower()) for ext in self.interesting_extensions)
+            or name in self.dependency_files
+            or name_lower in self.sensitive_filenames
+            or name_lower.startswith(".env")
+        )
+
+    def _cache_scope(self) -> str:
+        return hashlib.sha256(f"{ENGINE_VERSION}|{self.repo_ignore_digest}".encode("utf-8")).hexdigest()[:16]
 
     def _fingerprint(self, finding_type: str, file_path: str, match: str) -> str:
         return hashlib.sha256(f"{finding_type}|{file_path}|{match}".encode("utf-8", "replace")).hexdigest()[:16]
@@ -285,6 +384,7 @@ class RepositoryAnalyzer:
 
     def _triage(self, finding: Dict[str, Any], sink: List[Dict[str, Any]]) -> None:
         if self._is_suppressed(finding):
+            self.repo_hidden_findings += 1
             return
         confidence = finding.get("confidence", 0.0)
         if confidence >= self.REPORT_THRESHOLD:
@@ -326,7 +426,7 @@ class RepositoryAnalyzer:
             key, value = match.group(1), match.group(2)
             if not SECRET_KEY_NAME.search(key) or NON_SECRET_KEY_NAME.search(key) or key in seen_keys:
                 continue
-            value = re.split(r"\s+#", value, maxsplit=1)[0].strip().strip("'\"")
+            value = strip_inline_comment(value).strip().strip("'\"")
             if not value or value.startswith(("!", "ENC(", "vault:", "{", "[", "&", "*")):
                 continue
             if not is_secret_like(value):
@@ -402,7 +502,7 @@ class RepositoryAnalyzer:
                 continue
             urls = URL_PATTERN.findall(hook_cmd)
             untrusted_urls = [u for u in urls if not is_trusted_installer(u)]
-            if REMOTE_PIPE_PATTERN.search(hook_cmd) and (untrusted_urls or not urls):
+            if pipes_download_into_shell(hook_cmd) and (untrusted_urls or not urls):
                 findings.append({
                     "severity": "CRITICAL",
                     "description": f"Script NPM baixa e executa código remoto ('{hook_name}')",
@@ -734,10 +834,11 @@ class RepositoryAnalyzer:
                 "You are a precise secret-scanning triage assistant. Decide if the detection below is a real, "
                 "usable credential or a malicious behavior, or a false positive (test data, placeholder, example, "
                 "documentation, public identifier, hash, or normal code).\n"
-                f"File: {finding.get('file')} (context: {finding.get('file_context', 'Unknown')})\n"
+                f"{UNTRUSTED_RULE}\n"
+                f"File: {untrusted_field(finding.get('file'))} (context: {finding.get('file_context', 'Unknown')})\n"
                 f"Detection type: {finding.get('type')}\n"
                 f"Engine confidence: {finding.get('confidence', 0.5):.2f}\n"
-                f"Source line (secret masked): {finding.get('context_line', '')}\n\n"
+                f"Source line (secret masked): {untrusted_field(finding.get('context_line', ''), 240)}\n\n"
                 "Respond EXCLUSIVELY in JSON with key 'score' (float 0.0-1.0), where 0.0 means certainly a false "
                 "positive and 1.0 means certainly real. Example: {\"score\": 0.15}"
             )
@@ -773,7 +874,7 @@ class RepositoryAnalyzer:
                     original_finding["description"] = f"[IA confirmou] {original_finding.get('description', '')}"
                     self.results["findings"].append(self._finalize(original_finding))
                 elif verdict == "FALSO":
-                    logging.info(f"IA descartou (score={ai_score:.2f}) em {original_finding.get('file')}: {original_finding.get('type')}")
+                    self._to_review(original_finding, f"IA: provável falso positivo (nota {ai_score:.2f})")
                 else:
                     original_finding["confidence"] = ai_score
                     self._to_review(original_finding, "IA inconclusiva")
@@ -842,35 +943,39 @@ class RepositoryAnalyzer:
             deduplicated.append(best)
         return deduplicated
 
+    def _relative_local_path(self, absolute: str) -> str:
+        return display_path(os.path.relpath(absolute, self.local_root)).replace(os.sep, "/")
+
     def _list_local_files(self) -> List[Dict[str, Any]]:
         files: List[Dict[str, Any]] = []
-        for absolute in list_files(self.local_root):
-            relative = os.path.relpath(absolute, self.local_root).replace(os.sep, "/")
+        listed = list_files(self.local_root, self.trust_repo_ignores)
+        for absolute in listed:
+            relative = self._relative_local_path(absolute)
             try:
-                stat = os.stat(absolute)
+                info = os.lstat(absolute)
             except OSError:
                 continue
             files.append({
-                "name": os.path.basename(relative), "path": relative, "type": "file", "platform": "local",
-                "sha": f"{stat.st_size}-{int(stat.st_mtime)}", "absolute_path": absolute,
+                "name": posixpath.basename(relative), "path": relative, "type": "file", "platform": "local",
+                "sha": f"{info.st_size}-{int(info.st_mtime)}", "absolute_path": absolute,
             })
-        ignore_path = os.path.join(self.local_root, IGNORE_FILE_NAME)
-        if os.path.isfile(ignore_path):
-            with open(ignore_path, "r", encoding="utf-8", errors="replace") as handle:
-                self._load_ignore_file(handle.read())
+        if self.trust_repo_ignores:
+            visible = set(listed)
+            self.git_hidden_paths = [
+                self._relative_local_path(absolute)
+                for absolute in list_files(self.local_root, False)
+                if absolute not in visible
+            ]
+        raw_ignore = read_local_file(os.path.join(self.local_root, IGNORE_FILE_NAME))
+        if raw_ignore is not None:
+            self._register_repo_ignore(raw_ignore.decode("utf-8", errors="replace"))
         return files
 
     def _read_file(self, file_info: Dict[str, Any]) -> Optional[str]:
         if file_info.get("platform") != "local":
             return self.api_client.get_repository_file_content(file_info)
-        try:
-            if os.path.getsize(file_info["absolute_path"]) > LOCAL_MAX_FILE_SIZE:
-                return None
-            with open(file_info["absolute_path"], "rb") as handle:
-                raw = handle.read()
-        except OSError:
-            return None
-        if b"\x00" in raw[:8192]:
+        raw = read_local_file(file_info["absolute_path"])
+        if raw is None or b"\x00" in raw[:8192]:
             return None
         return raw.decode("utf-8", errors="replace")
 
@@ -882,8 +987,29 @@ class RepositoryAnalyzer:
             ignore_entry = next((f for f in files if f.get("path") == IGNORE_FILE_NAME), None)
             if ignore_entry:
                 if content := self.api_client.get_repository_file_content(ignore_entry):
-                    self._load_ignore_file(content)
+                    self._register_repo_ignore(content)
         return files
+
+    def _count_git_hidden(self) -> int:
+        hidden = 0
+        for path in self.git_hidden_paths:
+            name = posixpath.basename(path)
+            if not self._is_builtin_ignored(path, name.lower()) and self._is_inspectable(name):
+                hidden += 1
+        return hidden
+
+    def _add_visibility_notes(self) -> None:
+        if self.repo_hidden_files or self.repo_hidden_findings:
+            self._add_note(
+                f"O {IGNORE_FILE_NAME} do repositório ocultou "
+                f"{_count(self.repo_hidden_files, 'arquivo', 'arquivos')} e "
+                f"{_count(self.repo_hidden_findings, 'achado', 'achados')}. O modo paranoico desconsidera esse arquivo."
+            )
+        if git_hidden := self._count_git_hidden():
+            self._add_note(
+                f"{_count(git_hidden, 'arquivo ficou', 'arquivos ficaram')} fora da análise pelas regras de "
+                "exclusão do Git (.gitignore). O modo paranoico analisa todos."
+            )
 
     def run_analysis(self) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         self._update_status(f"Iniciando: {os.path.basename(self.repo_url.rstrip('/'))}")
@@ -896,45 +1022,45 @@ class RepositoryAnalyzer:
             self._add_note("Repositório vazio ou inacessível.")
             return self.results, {}
 
+        scope = self._cache_scope()
         current_repo_state: Dict[str, Dict[str, Any]] = {}
-        files_to_analyze: List[Dict[str, Any]] = []
+        files_to_inspect: List[Dict[str, Any]] = []
+        skipped = 0
+        cached_count = 0
         self._update_status(f"Comparando {len(all_repo_files)} arquivos com o cache...")
         for file_info in all_repo_files:
             path = file_info['path']
+            name = file_info.get('name', '')
             content_hash = file_info.get('sha')
-            cached_file = self.cached_data.get(path)
-            empty_state = {'engine': ENGINE_VERSION, 'findings': [], 'extracted_iocs': [], 'dependencies': {}, 'signals': [], 'review': []}
+            empty_state = {
+                'engine': ENGINE_VERSION, 'scope': scope, 'findings': [], 'extracted_iocs': [],
+                'dependencies': {}, 'signals': [], 'review': [],
+            }
             current_repo_state[path] = {'hash': content_hash, 'data': empty_state}
+            if self._is_builtin_ignored(path, name.lower()):
+                skipped += 1
+                continue
+            if self._is_repo_ignored(path):
+                skipped += 1
+                if self._is_inspectable(name):
+                    self.repo_hidden_files += 1
+                continue
+            cached_file = self.cached_data.get(path)
             cached_payload = (cached_file or {}).get('data', {})
-            if content_hash and cached_file and cached_file.get('hash') == content_hash and cached_payload.get('engine') == ENGINE_VERSION:
+            if content_hash and cached_file and cached_file.get('hash') == content_hash and cached_payload.get('scope') == scope:
+                cached_count += 1
                 self.results['findings'].extend(dict(f) for f in cached_payload.get('findings', []))
                 self.results['extracted_iocs'].extend(dict(i) for i in cached_payload.get('extracted_iocs', []))
                 self.signals.extend(dict(s) for s in cached_payload.get('signals', []))
                 self.candidates_for_ai_validation.extend(dict(r) for r in cached_payload.get('review', []))
                 for dep_file, pkgs in cached_payload.get('dependencies', {}).items():
                     self.results['dependencies'].setdefault(dep_file, []).extend(pkgs)
+                self.repo_hidden_findings += int(cached_payload.get('hidden', 0) or 0)
                 current_repo_state[path]['data'] = cached_payload
-            else:
-                files_to_analyze.append(file_info)
-
-        self._update_status(f"{len(all_repo_files) - len(files_to_analyze)} em cache. Analisando {len(files_to_analyze)} novos/modificados.")
-
-        skipped = 0
-        files_to_inspect: List[Dict[str, Any]] = []
-        for file_info in files_to_analyze:
-            fname = file_info.get('name', '')
-            fname_lower = fname.lower()
-            fpath = file_info.get('path', '')
-            if self._is_path_ignored(fpath, fname_lower):
-                skipped += 1
-                continue
-            if (
-                any(fname_lower.endswith(ext.lower()) for ext in self.interesting_extensions)
-                or fname in self.dependency_files
-                or fname_lower in self.sensitive_filenames
-                or fname_lower.startswith(".env")
-            ):
+            elif self._is_inspectable(name):
                 files_to_inspect.append(file_info)
+
+        self._update_status(f"{cached_count} em cache. Analisando {len(files_to_inspect)} novos/modificados.")
 
         raise_if_cancelled(self.cancel_check)
         with cancellable_executor(max_workers=10) as executor:
@@ -947,8 +1073,11 @@ class RepositoryAnalyzer:
                         continue
                     signals_before = len(self.signals)
                     review_before = len(self.candidates_for_ai_validation)
+                    hidden_before = self.repo_hidden_findings
                     file_findings, file_iocs, file_deps = self._process_file_content(content, item)
                     state = current_repo_state[item['path']]['data']
+                    if self.repo_hidden_findings > hidden_before:
+                        state['hidden'] = self.repo_hidden_findings - hidden_before
                     state['signals'] = [
                         {k: v for k, v in s.items() if k != "match_content"} for s in self.signals[signals_before:]
                     ]
@@ -973,19 +1102,21 @@ class RepositoryAnalyzer:
             "files_listed": len(all_repo_files),
             "files_inspected": len(files_to_inspect),
             "files_ignored": skipped,
-            "files_cached": len(all_repo_files) - len(files_to_analyze),
+            "files_cached": cached_count,
         }
 
-        for phase in (
-            self._analyze_dependencies,
-            self._check_extracted_iocs_reputation,
-            self._escalate_install_hooks,
-            self._validate_findings_with_ai,
-            self._correlate_findings,
-        ):
+        phases: List[Callable[[], None]] = [
+            self._escalate_install_hooks, self._validate_findings_with_ai, self._correlate_findings,
+        ]
+        if self.offline:
+            self._add_note(OFFLINE_NOTE)
+        else:
+            phases = [self._analyze_dependencies, self._check_extracted_iocs_reputation, *phases]
+        for phase in phases:
             raise_if_cancelled(self.cancel_check)
             phase()
         raise_if_cancelled(self.cancel_check)
+        self._add_visibility_notes()
 
         self._update_status("Finalizando analise...")
         for file, deps_list in self.results["dependencies"].items():

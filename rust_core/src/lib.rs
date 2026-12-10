@@ -1,9 +1,10 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use threatdeflect_core::context::{classify_file_context, is_trusted_installer_url};
 use threatdeflect_core::heuristics::is_secret_like as core_is_secret_like;
-use threatdeflect_core::{AnalysisResult, SecretAnalyzer, list_scannable_files};
+use threatdeflect_core::{AnalysisResult, SecretAnalyzer, list_scannable_files_with};
 
 #[pyclass]
 struct RustAnalyzer {
@@ -70,10 +71,11 @@ fn iocs_to_pylist<'py>(py: Python<'py>, result: &AnalysisResult) -> PyResult<Bou
 }
 
 #[pyfunction]
-fn list_files(root: &str) -> PyResult<Vec<String>> {
-    let files = list_scannable_files(Path::new(root))
+#[pyo3(signature = (root, respect_ignore_files = true))]
+fn list_files(root: &str, respect_ignore_files: bool) -> PyResult<Vec<OsString>> {
+    let files = list_scannable_files_with(Path::new(root), respect_ignore_files)
         .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
-    Ok(files.into_iter().filter_map(|p| p.to_str().map(String::from)).collect())
+    Ok(files.into_iter().map(PathBuf::into_os_string).collect())
 }
 
 #[pyfunction]

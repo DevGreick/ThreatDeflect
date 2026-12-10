@@ -38,4 +38,4 @@ pub mod walker;
 pub use analyzer::SecretAnalyzer;
 pub use error::AnalyzerError;
 pub use types::{AnalysisResult, FileContext, Finding, Ioc};
-pub use walker::list_scannable_files;
+pub use walker::{list_scannable_files, list_scannable_files_with};

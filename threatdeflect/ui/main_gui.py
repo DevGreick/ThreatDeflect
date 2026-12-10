@@ -215,11 +215,14 @@ class RepoAnalysisWorker(CancellableWorker):
     log_message = Signal(str)
     progress_update = Signal(int, int)
 
-    def __init__(self, repo_urls: List[str], save_path: str, include_low_confidence: bool = False) -> None:
+    def __init__(
+        self, repo_urls: List[str], save_path: str, include_low_confidence: bool = False, offline: bool = False,
+    ) -> None:
         super().__init__()
         self.repo_urls = repo_urls
         self.save_path = save_path
         self.include_low_confidence = include_low_confidence
+        self.offline = offline
         self.results: Optional[Dict[str, Any]] = None
 
     def run(self) -> None:
@@ -231,6 +234,7 @@ class RepoAnalysisWorker(CancellableWorker):
                 progress_callback=self.handle_progress,
                 include_low_confidence=self.include_low_confidence,
                 cancel_check=self.is_cancelled,
+                offline=self.offline,
             )
             self.finished.emit(True, self.save_path)
         except InterruptedException:
@@ -873,10 +877,14 @@ class VtotalscanGUI(QMainWindow):
         self.chk_paranoid = QCheckBox(T("paranoid_mode_checkbox"))
         self.chk_paranoid.setToolTip(T("tooltip_paranoid_mode"))
         self.chk_paranoid.setFont(label_font(8.5))
+        self.chk_offline = QCheckBox(T("offline_mode_checkbox"))
+        self.chk_offline.setToolTip(T("tooltip_offline_mode"))
+        self.chk_offline.setFont(label_font(8.5))
         repo_action_layout.addWidget(btn_load_repos)
         repo_action_layout.addWidget(self.btn_select_folder)
         repo_action_layout.addWidget(btn_clear_repos)
         repo_action_layout.addStretch()
+        repo_action_layout.addWidget(self.chk_offline)
         repo_action_layout.addWidget(self.chk_paranoid)
 
         self.btn_scan_repo = self._primary_button(T("analyze_repos_button"))
@@ -1356,7 +1364,10 @@ class VtotalscanGUI(QMainWindow):
         self.repo_progress_bar.setRange(0, 0)
         self.repo_progress_bar.setFormat("Analisando repositórios...")
         
-        self.repo_thread = RepoAnalysisWorker(repo_urls, save_path, include_low_confidence=self.chk_paranoid.isChecked())
+        self.repo_thread = RepoAnalysisWorker(
+            repo_urls, save_path,
+            include_low_confidence=self.chk_paranoid.isChecked(), offline=self.chk_offline.isChecked(),
+        )
         self._reset_cancel_button(self.btn_cancel_repo_scan)
         self.repo_thread.log_message.connect(self.log)
         self.repo_thread.finished.connect(self.on_analysis_finished)

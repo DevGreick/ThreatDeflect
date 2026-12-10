@@ -12,7 +12,7 @@ import re
 import tempfile
 import subprocess
 from pathlib import Path
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 from urllib.parse import urlparse
 
 import requests
@@ -34,7 +34,7 @@ from threatdeflect.core.report_generator import ReportGenerator
 from threatdeflect.core import engine
 from threatdeflect.core.engine import AnalysisError, NoValidTargetsError, InterruptedException
 from threatdeflect.ui.translations import T
-from threatdeflect.ui.theme import CYAN_SOFT, apply_theme, display_font, label_font, mono_font, repolish
+from threatdeflect.ui.theme import CYAN_SOFT, DANGER, MINT, TEXT_MUTED, apply_theme, display_font, label_font, mono_font, repolish
 from threatdeflect.ui.widgets import GlitchTitle, PulseDot, ResultsPanel
 from threatdeflect.core.cache_manager import clear_all_caches
 from threatdeflect.utils.reset import reset_local_data
@@ -297,6 +297,8 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(500)
         self.language_changed = False
         self.data_removed = False
+        self._key_controls: Dict[str, Tuple[QLineEdit, QPushButton, QLabel]] = {}
+        self._key_workers: Dict[str, "KeyCheckWorker"] = {}
 
         main_layout = QVBoxLayout(self)
         self.tab_widget = QTabWidget()
@@ -316,13 +318,13 @@ class SettingsDialog(QDialog):
         api_keys_tab = QWidget()
         api_keys_layout = QVBoxLayout(api_keys_tab)
         api_tab_widget = QTabWidget()
-        api_tab_widget.addTab(self.create_api_tab("VirusTotal", "https://www.virustotal.com/gui/join-us", self.vt_key_entry, link_style), "VirusTotal")
-        api_tab_widget.addTab(self.create_api_tab("AbuseIPDB", "https://www.abuseipdb.com/register", self.abuse_key_entry, link_style), "AbuseIPDB")
-        api_tab_widget.addTab(self.create_api_tab("URLHaus", "https://urlhaus.abuse.ch/api/", self.urlhaus_key_entry, link_style), "URLHaus")
-        api_tab_widget.addTab(self.create_api_tab("Shodan", "https://account.shodan.io/register", self.shodan_key_entry, link_style), "Shodan")
-        api_tab_widget.addTab(self.create_api_tab("MalwareBazaar", "https://bazaar.abuse.ch/account/", self.mb_key_entry, link_style), "MalwareBazaar")
-        api_tab_widget.addTab(self.create_api_tab("GitHub", "https://github.com/settings/tokens", self.github_key_entry, link_style), "GitHub")
-        api_tab_widget.addTab(self.create_api_tab("GitLab", "https://gitlab.com/-/profile/personal_access_tokens", self.gitlab_key_entry, link_style), "GitLab")
+        api_tab_widget.addTab(self.create_api_tab("virustotal", "https://www.virustotal.com/gui/join-us", self.vt_key_entry, link_style), "VirusTotal")
+        api_tab_widget.addTab(self.create_api_tab("abuseipdb", "https://www.abuseipdb.com/register", self.abuse_key_entry, link_style), "AbuseIPDB")
+        api_tab_widget.addTab(self.create_api_tab("urlhaus", "https://urlhaus.abuse.ch/api/", self.urlhaus_key_entry, link_style), "URLHaus")
+        api_tab_widget.addTab(self.create_api_tab("shodan", "https://account.shodan.io/register", self.shodan_key_entry, link_style), "Shodan")
+        api_tab_widget.addTab(self.create_api_tab("malwarebazaar", "https://bazaar.abuse.ch/account/", self.mb_key_entry, link_style), "MalwareBazaar")
+        api_tab_widget.addTab(self.create_api_tab("github", "https://github.com/settings/tokens", self.github_key_entry, link_style), "GitHub")
+        api_tab_widget.addTab(self.create_api_tab("gitlab", "https://gitlab.com/-/profile/personal_access_tokens", self.gitlab_key_entry, link_style), "GitLab")
         api_keys_layout.addWidget(api_tab_widget)
         self.tab_widget.addTab(api_keys_tab, T("api_keys_tab"))
         
@@ -455,16 +457,69 @@ class SettingsDialog(QDialog):
         if filepath:
             self.log_path_entry.setText(filepath)
 
-    def create_api_tab(self, title: str, url: str, line_edit_widget: QLineEdit, link_style: str) -> QWidget:
+    def create_api_tab(self, service: str, url: str, line_edit_widget: QLineEdit, link_style: str) -> QWidget:
         tab_widget = QWidget()
         layout = QFormLayout(tab_widget)
         layout.setContentsMargins(15, 15, 15, 15)
         link = QLabel(f"<a href='{url}' style='{link_style}'>Obter Chave de API</a>")
         link.setOpenExternalLinks(True)
         line_edit_widget.setEchoMode(QLineEdit.Password)
+        check_button = QPushButton(T("test_key_button"))
+        check_button.setObjectName(f"test_key_{service}")
+        check_button.setProperty("service", service)
+        result_label = QLabel("")
+        result_label.setObjectName(f"key_result_{service}")
+        check_button.clicked.connect(self._on_key_check_clicked)
+        line_edit_widget.textEdited.connect(result_label.clear)
+        self._key_controls[service] = (line_edit_widget, check_button, result_label)
+        key_row = QHBoxLayout()
+        key_row.addWidget(line_edit_widget)
+        key_row.addWidget(check_button)
         layout.addRow(link)
-        layout.addRow("Chave da API:", line_edit_widget)
+        layout.addRow("Chave da API:", key_row)
+        layout.addRow("", result_label)
         return tab_widget
+
+    def _on_key_check_clicked(self) -> None:
+        button = self.sender()
+        service = button.property("service") if button is not None else None
+        if isinstance(service, str) and service in self._key_controls:
+            self.start_key_check(service)
+
+    def start_key_check(self, service: str) -> None:
+        line_edit, button, label = self._key_controls[service]
+        key = line_edit.text().strip()
+        if not key:
+            self._show_key_result(label, T("key_test_empty"), TEXT_MUTED)
+            return
+        button.setEnabled(False)
+        self._show_key_result(label, T("key_test_running"), TEXT_MUTED)
+        worker = KeyCheckWorker(service, key, self)
+        worker.result_ready.connect(self._on_key_checked)
+        worker.finished.connect(worker.deleteLater)
+        self._key_workers[service] = worker
+        worker.start()
+
+    def _on_key_checked(self, service: str, result: Dict[str, Any]) -> None:
+        _, button, label = self._key_controls[service]
+        button.setEnabled(True)
+        status = result.get("status")
+        host = result.get("host")
+        if status == "valid" and isinstance(result.get("used"), int) and isinstance(result.get("allowed"), int):
+            self._show_key_result(label, T("key_test_valid_quota", used=result["used"], allowed=result["allowed"]), MINT)
+        elif status == "valid":
+            self._show_key_result(label, T("key_test_valid_host", host=host) if host else T("key_test_valid"), MINT)
+        elif status == "rejected":
+            self._show_key_result(label, T("key_test_rejected_host", host=host) if host else T("key_test_rejected"), DANGER)
+        elif status == "empty":
+            self._show_key_result(label, T("key_test_empty"), TEXT_MUTED)
+        else:
+            self._show_key_result(label, T("key_test_unavailable"), TEXT_MUTED)
+
+    @staticmethod
+    def _show_key_result(label: QLabel, text: str, color: str) -> None:
+        label.setStyleSheet(f"color: {color};")
+        label.setText(text)
 
     def create_ollama_tab(self) -> QWidget:
         tab_widget = QWidget()
@@ -558,6 +613,44 @@ class SettingsDialog(QDialog):
         except Exception as e:
             logging.error(f"Não foi possível salvar as configurações: {e}", exc_info=True)
             QMessageBox.critical(self, "Erro ao Salvar", f"Não foi possível salvar as configurações:\n{e}")
+
+
+def format_api_usage(usage_data: Dict[str, Any]) -> str:
+    parts: List[str] = []
+    vt_stats = usage_data.get('virustotal') or {}
+    shodan_stats = usage_data.get('shodan') or {}
+    github_stats = usage_data.get('github') or {}
+    if vt_stats and 'error' not in vt_stats:
+        parts.append(f"VT: {vt_stats.get('daily_used', 'N/A')}/{vt_stats.get('daily_allowed', 'N/A')} (diário)")
+    elif vt_stats.get('configured'):
+        parts.append(f"VT: {vt_stats['error']}")
+    if shodan_stats and 'error' not in shodan_stats:
+        parts.append(f"Shodan: {shodan_stats.get('remaining', 'N/A')} restantes")
+    elif shodan_stats.get('configured'):
+        parts.append(f"Shodan: {shodan_stats['error']}")
+    if github_stats and 'error' not in github_stats:
+        resets_at = github_stats.get('resets_at', 'N/A')
+        parts.append(f"GitHub: {github_stats.get('remaining', 'N/A')}/{github_stats.get('limit', 'N/A')} (Reseta às {resets_at})")
+    elif github_stats.get('configured'):
+        parts.append(f"GitHub: {github_stats['error']}")
+    return " | ".join(parts) or "Não foi possível buscar dados de uso. Verifique as chaves de API."
+
+
+class KeyCheckWorker(QThread):
+    result_ready = Signal(str, dict)
+
+    def __init__(self, service: str, key: str, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.service = service
+        self.key = key
+
+    def run(self) -> None:
+        try:
+            result = ApiClient().check_api_key(self.service, self.key)
+        except Exception as exc:
+            logging.error("Falha ao verificar a chave de %s: %s", self.service, type(exc).__name__)
+            result = {"status": "unavailable"}
+        self.result_ready.emit(self.service, result)
 
 
 class ApiUsageWorker(QThread):
@@ -884,18 +977,7 @@ class VtotalscanGUI(QMainWindow):
         self.usage_thread.start()
 
     def on_api_usage_updated(self, usage_data: Dict[str, Any]) -> None:
-        vt_stats = usage_data.get('virustotal', {})
-        shodan_stats = usage_data.get('shodan', {})
-        github_stats = usage_data.get('github', {})
-        status_parts = []
-        if 'error' not in vt_stats:
-            status_parts.append(f"VT: {vt_stats.get('daily_used', 'N/A')}/{vt_stats.get('daily_allowed', 'N/A')} (diário)")
-        if 'error' not in shodan_stats:
-            status_parts.append(f"Shodan: {shodan_stats.get('remaining', 'N/A')} restantes")
-        if 'error' not in github_stats:
-            resets_at = github_stats.get('resets_at', 'N/A')
-            status_parts.append(f"GitHub: {github_stats.get('remaining', 'N/A')}/{github_stats.get('limit', 'N/A')} (Reseta às {resets_at})")
-        self.statusBar().showMessage(" | ".join(status_parts) or "Não foi possível buscar dados de uso. Verifique as chaves de API.")
+        self.statusBar().showMessage(format_api_usage(usage_data))
 
     def open_settings_window(self) -> None:
         dialog = SettingsDialog(self)

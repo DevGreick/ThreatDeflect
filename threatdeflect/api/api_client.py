@@ -7,7 +7,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from urllib.parse import urlparse, quote_plus
+from urllib.parse import urlparse, quote, quote_plus
 from typing import Optional, Dict, Any, List
 
 import requests
@@ -18,6 +18,9 @@ from threatdeflect.utils.utils import get_config_path, safe_get, get_secret
 # so there should be no InsecureRequestWarning in normal operation.
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+REJECTED_KEY_ERRORS = ("Client Error 401", "Client Error 403")
+ABUSE_CH_UNKNOWN_KEY = "unknown_auth_key"
+EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 class ApiClient:
     def __init__(self) -> None:
@@ -55,10 +58,10 @@ class ApiClient:
     def _redact_url(url: str) -> str:
         return urlparse(url)._replace(query="", fragment="").geturl()
 
-    def _make_request(self, method: str, url: str, max_retries: int = 3, **kwargs: Any) -> Optional[Dict[str, Any]]:
+    def _make_request(self, method: str, url: str, max_retries: int = 3, log_label: Optional[str] = None, **kwargs: Any) -> Optional[Dict[str, Any]]:
         retries = 0
         backoff_factor = 2
-        safe_url = self._redact_url(url)
+        safe_url = log_label or self._redact_url(url)
         while retries < max_retries:
             try:
                 response = self.session.request(method, url, timeout=20, **kwargs)
@@ -72,7 +75,7 @@ class ApiClient:
                     logging.warning("Unexpected Content-Type from %s: %s", safe_url, content_type)
                 return response.json()
             except requests.exceptions.HTTPError as e:
-                status_code = e.response.status_code if e.response else 500
+                status_code = e.response.status_code if e.response is not None else 500
                 if status_code in RETRYABLE_STATUS_CODES:
                     wait_time = (backoff_factor ** retries)
                     time.sleep(wait_time)
@@ -169,16 +172,65 @@ class ApiClient:
             stats['github'] = future_github.result()
         return stats
 
+    def check_api_key(self, service: str, key: str) -> Dict[str, Any]:
+        key = key.strip()
+        if not key:
+            return {"status": "empty"}
+        data: Optional[Dict[str, Any]] = None
+        details: Dict[str, Any] = {}
+        if service == "virustotal":
+            data = self._make_request('GET', f"https://www.virustotal.com/api/v3/users/{quote(key, safe='')}", max_retries=1,
+                                      log_label="https://www.virustotal.com/api/v3/users/***", headers={"x-apikey": key})
+            valid = bool(data) and not data.get('error') and isinstance(data.get('data'), dict)
+            daily = safe_get(data, 'data.attributes.quotas.api_requests_daily') if valid else None
+            if isinstance(daily, dict) and isinstance(daily.get('used'), int) and isinstance(daily.get('allowed'), int):
+                details = {"used": daily['used'], "allowed": daily['allowed']}
+        elif service == "abuseipdb":
+            data = self._make_request('GET', 'https://api.abuseipdb.com/api/v2/check', max_retries=1,
+                                      headers={'Accept': 'application/json', 'Key': key}, params={'ipAddress': '8.8.8.8', 'maxAgeInDays': '1'})
+            valid = bool(safe_get(data, 'data.ipAddress'))
+        elif service == "urlhaus":
+            data = self._make_request('POST', 'https://urlhaus-api.abuse.ch/v1/url/', max_retries=1,
+                                      headers={'Auth-Key': key}, data={'url': 'https://example.com/'})
+            valid = bool(data) and data.get('query_status') not in (None, ABUSE_CH_UNKNOWN_KEY)
+        elif service == "malwarebazaar":
+            data = self._make_request('POST', 'https://mb-api.abuse.ch/api/v1/', max_retries=1,
+                                      headers={'Auth-Key': key}, data={'query': 'get_info', 'hash': EMPTY_SHA256})
+            valid = bool(data) and data.get('query_status') not in (None, ABUSE_CH_UNKNOWN_KEY)
+        elif service == "shodan":
+            data = self._make_request('GET', 'https://api.shodan.io/api-info', max_retries=1, params={'key': key})
+            valid = bool(data) and 'query_credits' in data
+        elif service == "github":
+            data = self._make_request('GET', 'https://api.github.com/rate_limit', max_retries=1, headers={"Authorization": f"token {key}"})
+            valid = bool(safe_get(data, 'resources.core'))
+        elif service == "gitlab":
+            data = self._make_request('GET', 'https://gitlab.com/api/v4/user', max_retries=1, headers={"PRIVATE-TOKEN": key})
+            valid = bool(data) and 'id' in data
+            details = {"host": "gitlab.com"}
+        else:
+            return {"status": "unavailable"}
+        if valid:
+            return {"status": "valid", **details}
+        answer = data or {}
+        if answer.get('error') in REJECTED_KEY_ERRORS or answer.get('query_status') == ABUSE_CH_UNKNOWN_KEY:
+            return {"status": "rejected", **{k: v for k, v in details.items() if k == "host"}}
+        return {"status": "unavailable"}
+
+    @staticmethod
+    def _usage_failure(data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        error = str((data or {}).get("error", ""))
+        rejected = error in REJECTED_KEY_ERRORS
+        return {"error": "chave recusada" if rejected else "indisponível", "configured": True}
+
     def _get_vt_usage(self) -> Dict[str, Any]:
         if not self.vt_api_key: return {"error": "Chave não configurada"}
-        url = "https://www.virustotal.com/api/v3/users/me"
+        url = f"https://www.virustotal.com/api/v3/users/{quote(self.vt_api_key, safe='')}"
         headers = {"x-apikey": self.vt_api_key}
-        data = self._make_request('GET', url, headers=headers)
-        if data and 'data' in data:
-            daily_used = safe_get(data, 'data.attributes.quotas.api_requests_daily.used', 0)
-            daily_allowed = safe_get(data, 'data.attributes.quotas.api_requests_daily.allowed', 0)
-            return {"daily_used": daily_used, "daily_allowed": daily_allowed}
-        return {"error": "Falha ao buscar dados"}
+        data = self._make_request('GET', url, log_label="https://www.virustotal.com/api/v3/users/***", headers=headers)
+        daily = None if not data or data.get('error') else safe_get(data, 'data.attributes.quotas.api_requests_daily')
+        if isinstance(daily, dict) and isinstance(daily.get('used'), int) and isinstance(daily.get('allowed'), int):
+            return {"daily_used": daily['used'], "daily_allowed": daily['allowed']}
+        return self._usage_failure(data)
 
     def _get_shodan_usage(self) -> Dict[str, Any]:
         if not self.shodan_api_key: return {"error": "Chave não configurada"}
@@ -186,7 +238,7 @@ class ApiClient:
         data = self._make_request('GET', url, params={'key': self.shodan_api_key})
         if data and 'query_credits' in data:
             return {"remaining": data.get('query_credits', 0), "allowed": data.get('usage_limits', {}).get('query_credits', 0)}
-        return {"error": "Falha ao buscar dados"}
+        return self._usage_failure(data)
 
     def _get_github_usage(self) -> Dict[str, Any]:
         if not self.github_api_key: return {"error": "Chave não configurada"}
@@ -202,7 +254,7 @@ class ApiClient:
                 "remaining": core_limit.get('remaining', 0),
                 "resets_at": resets_at_str
             }
-        return {"error": "Falha ao buscar dados do GitHub"}
+        return self._usage_failure(data)
 
     def check_github_rate_limit(self) -> Dict[str, Any]:
         headers = {}
@@ -328,7 +380,8 @@ class ApiClient:
             
             project_details = self._get_gitlab_project_details(base_repo_path, parsed_url.hostname)
             if not project_details: return {"error": "Projeto GitLab não encontrado"}
-            
+            if 'error' in project_details: return {"error": str(project_details['error'])}
+
             project_id = project_details.get('id')
             default_branch = project_details.get('default_branch')
             if not default_branch: return {"error": "Branch principal não encontrada"}
@@ -370,6 +423,8 @@ class ApiClient:
         url = f"https://{gitlab_host}/api/v4/projects/{quote_plus(project_path)}"
         headers = {"PRIVATE-TOKEN": self.gitlab_api_key} if self.gitlab_api_key else {}
         project_data = self._make_request('GET', url, headers=headers)
+        if project_data and project_data.get('error') in REJECTED_KEY_ERRORS:
+            return {"error": "Token do GitLab recusado ou sem acesso ao projeto"}
         if not project_data or 'id' not in project_data:
             return None
         return project_data

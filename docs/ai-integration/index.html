@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IA Local (Ollama) · ThreatDeflect</title>
+<meta name="description" content="Ollama e modelos recomendados.">
+<link rel="canonical" href="https://devgreick.github.io/ThreatDeflect/docs/ai-integration/">
+<link rel="alternate" hreflang="pt-BR" href="https://devgreick.github.io/ThreatDeflect/docs/ai-integration/">
+<link rel="alternate" hreflang="en" href="https://devgreick.github.io/ThreatDeflect/docs/en/ai-integration/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreatDeflect">
+<meta property="og:title" content="IA Local (Ollama) · ThreatDeflect">
+<meta property="og:description" content="Ollama e modelos recomendados.">
+<meta property="og:url" content="https://devgreick.github.io/ThreatDeflect/docs/ai-integration/">
+<meta property="og:image" content="https://devgreick.github.io/ThreatDeflect/assets/logo-256.png?v=52df83a175">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="/ThreatDeflect/assets/favicon-32.png?v=d05788038f" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ThreatDeflect/assets/apple-touch-icon-180.png?v=817318b5b9">
+<link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=orbitron:600,700,800|rajdhani:500,600,700|ibm-plex-sans:400,400i,500,600,700|ibm-plex-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="/ThreatDeflect/assets/site.css?v=f4bc99f5e1">
+<script>(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem("td-theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark";d.classList.add("js")})();</script>
+<script src="/ThreatDeflect/assets/site.js?v=f047d3f45b" defer></script>
+</head>
+<body class="page-doc" data-copy="Copiar" data-copied="Copiado">
+<a class="skip" href="#main">Pular para o conteúdo</a>
+<header class="masthead">
+  <div class="masthead__inner">
+    <button class="icon-btn masthead__menu" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle><svg class="icon icon--menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/></svg><span class="sr">Abrir o índice</span></button>
+    <a class="brand" href="/ThreatDeflect/"><img class="brand__logo" src="/ThreatDeflect/assets/logo-64.png?v=bf5ef0bb4c" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+<a class="brand__section" href="/ThreatDeflect/docs/">Documentação</a>    <nav class="masthead__nav" aria-label="Projeto">
+      <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest">Baixar</a>
+      <a href="https://github.com/DevGreick/ThreatDeflect"><svg class="icon icon--github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg><span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog"><svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span class="search-trigger__label">Buscar</span><kbd>Ctrl K</kbd><span class="sr">Buscar na documentação</span></button>
+      <div class="langs" role="group" aria-label="Read in English">
+        <span class="langs__item" aria-current="true" lang="pt-BR" title="Português">PT</span>
+        <a class="langs__item" href="/ThreatDeflect/docs/en/ai-integration/" hreflang="en" lang="en" title="English">EN</a>
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Alternar entre tema escuro e claro" title="Alternar entre tema escuro e claro"><svg class="icon icon--theme" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></button>
+    </div>
+  </div>
+</header><div class="docs">
+  <div class="docs__backdrop" data-nav-backdrop></div>
+  <aside class="sidebar" id="sidebar" aria-label="Documentação" data-sidebar>
+    <div class="sidebar__close"><button class="icon-btn" type="button" data-nav-close><svg class="icon icon--close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="sr">Fechar</span></button></div>
+    <nav aria-label="Documentação">
+      <p class="sidebar__group">Começo</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/"><span class="sidebar__num">01</span><span class="sidebar__title">Início</span></a></li>
+        <li><a href="/ThreatDeflect/docs/installation/"><span class="sidebar__num">02</span><span class="sidebar__title">Instalação</span></a></li>
+      </ul>
+      <p class="sidebar__group">Uso</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/gui-guide/"><span class="sidebar__num">03</span><span class="sidebar__title">Guia da GUI</span></a></li>
+        <li><a href="/ThreatDeflect/docs/cli-reference/"><span class="sidebar__num">04</span><span class="sidebar__title">Referência da CLI</span></a></li>
+        <li><a href="/ThreatDeflect/docs/api-configuration/"><span class="sidebar__num">05</span><span class="sidebar__title">APIs</span></a></li>
+        <li><a href="/ThreatDeflect/docs/ai-integration/" aria-current="page"><span class="sidebar__num">06</span><span class="sidebar__title">IA local</span></a></li>
+      </ul>
+      <p class="sidebar__group">Por dentro</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/rules-engine/"><span class="sidebar__num">07</span><span class="sidebar__title">Rules Engine</span></a></li>
+        <li><a href="/ThreatDeflect/docs/rust-engine/"><span class="sidebar__num">08</span><span class="sidebar__title">Rust Engine</span></a></li>
+      </ul>
+      <p class="sidebar__group">Projeto</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/contributing/"><span class="sidebar__num">09</span><span class="sidebar__title">Contribuição</span></a></li>
+        <li><a href="/ThreatDeflect/docs/changelog/"><span class="sidebar__num">10</span><span class="sidebar__title">Changelog</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+  <main class="docs__main" id="main">
+    <article class="prose" data-pagefind-body>
+      <p class="kicker docs__kicker" data-pagefind-ignore>06 · Uso</p>
+      <h1 id="ia-local-ollama">IA Local (Ollama)</h1>
+      <details class="toc-inline" data-pagefind-ignore>
+        <summary>Nesta página</summary>
+        <ul class="toc-list">
+<li class="toc-list__l2"><a href="#instalacao-do-ollama">Instalação do Ollama</a></li><li class="toc-list__l3"><a href="#verificando-a-instalacao">Verificando a instalação</a></li><li class="toc-list__l3"><a href="#baixando-um-modelo">Baixando um modelo</a></li><li class="toc-list__l2"><a href="#modelos-recomendados">Modelos recomendados</a></li><li class="toc-list__l2"><a href="#usando-no-cli">Usando no CLI</a></li><li class="toc-list__l2"><a href="#usando-na-gui">Usando na GUI</a></li><li class="toc-list__l2"><a href="#configuracao-do-endpoint">Configuração do endpoint</a></li><li class="toc-list__l2"><a href="#solucao-de-problemas">Solução de problemas</a></li><li class="toc-list__l3"><a href="#a-ia-nao-retornou-uma-resposta">&#34;A IA não retornou uma resposta&#34;</a></li><li class="toc-list__l3"><a href="#ollama-nao-esta-rodando">Ollama não esta rodando</a></li>        </ul>
+      </details>
+      
+<p>O ThreatDeflect integra com o <a href="https://ollama.com" rel="noopener">Ollama</a> para gerar resumos executivos e análises de risco usando modelos de IA rodando localmente na sua máquina.</p>
+<div class="admonition tip">
+<p class="admonition-title">Privacidade total</p>
+<p>Nenhum dado e enviado para serviços de nuvem. Tudo roda na sua máquina.</p>
+</div>
+<hr>
+<h2 id="instalacao-do-ollama">Instalação do Ollama<a class="anchor" data-pagefind-ignore href="#instalacao-do-ollama" title="Link para esta seção">#</a></h2>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><input id="__tabbed_1_3" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">Windows</label><label for="__tabbed_1_2">macOS</label><label for="__tabbed_1_3">Linux</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<p>Baixe o instalador em <a href="https://ollama.com" rel="noopener">ollama.com</a></p>
+</div>
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>brew<span class="w"> </span>install<span class="w"> </span>--cask<span class="w"> </span>ollama
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://ollama.com/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
+</code></pre></div>
+</div>
+</div>
+</div>
+<h3 id="verificando-a-instalacao">Verificando a instalação<a class="anchor" data-pagefind-ignore href="#verificando-a-instalacao" title="Link para esta seção">#</a></h3>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>ollama<span class="w"> </span>--version
+</code></pre></div>
+<h3 id="baixando-um-modelo">Baixando um modelo<a class="anchor" data-pagefind-ignore href="#baixando-um-modelo" title="Link para esta seção">#</a></h3>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>ollama<span class="w"> </span>pull<span class="w"> </span>llama3
+</code></pre></div>
+<hr>
+<h2 id="modelos-recomendados">Modelos recomendados<a class="anchor" data-pagefind-ignore href="#modelos-recomendados" title="Link para esta seção">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Modelo</th>
+<th>Tamanho</th>
+<th>Uso recomendado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>llama3:8b</code></td>
+<td>~4.7 GB</td>
+<td>Uso geral, boa relação velocidade/qualidade</td>
+</tr>
+<tr>
+<td><code>gpt-oss:20b</code></td>
+<td>~12 GB</td>
+<td>Resumos mais detalhados, requer mais RAM</td>
+</tr>
+<tr>
+<td><code>mistral</code></td>
+<td>~4.1 GB</td>
+<td>Rápido, bom para máquinas com menos recursos</td>
+</tr>
+<tr>
+<td><code>llama3:70b</code></td>
+<td>~40 GB</td>
+<td>Melhor qualidade, requer GPU potente</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="usando-no-cli">Usando no CLI<a class="anchor" data-pagefind-ignore href="#usando-no-cli" title="Link para esta seção">#</a></h2>
+<p>Adicione a flag <code>--ai</code> seguida do nome do modelo:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code><span class="c1"># Analise de IOCs com resumo por IA</span>
+threatdeflect<span class="w"> </span>ioc<span class="w"> </span><span class="m">8</span>.8.8.8<span class="w"> </span><span class="m">185</span>.172.128.150<span class="w"> </span>--ai<span class="w"> </span>llama3
+
+<span class="c1"># Analise de repositorio com IA</span>
+threatdeflect<span class="w"> </span>repo<span class="w"> </span>https://github.com/org/repo<span class="w"> </span>--ai<span class="w"> </span>gpt-oss:20b
+
+<span class="c1"># Analise de arquivos com IA</span>
+threatdeflect<span class="w"> </span>file<span class="w"> </span>suspicious.exe<span class="w"> </span>--ai<span class="w"> </span>mistral
+</code></pre></div>
+<p>O resumo e incluído automaticamente no relatório Excel gerado.</p>
+<hr>
+<h2 id="usando-na-gui">Usando na GUI<a class="anchor" data-pagefind-ignore href="#usando-na-gui" title="Link para esta seção">#</a></h2>
+<ol>
+<li>Realize uma analise (IOC, Repositório ou Arquivo)</li>
+<li>Selecione o modelo na lista <strong>Modelo IA</strong> na parte inferior</li>
+<li>Clique em <strong>Gerar Resumo em Texto</strong> ou <strong>Gerar Resumo em PDF</strong></li>
+</ol>
+<hr>
+<h2 id="configuracao-do-endpoint">Configuração do endpoint<a class="anchor" data-pagefind-ignore href="#configuracao-do-endpoint" title="Link para esta seção">#</a></h2>
+<p>Por padrão, o Ollama roda em <code>http://localhost:11434/api/generate</code>.</p>
+<p>Para alterar:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked id="__tabbed_2_1" name="__tabbed_2" type="radio"><input id="__tabbed_2_2" name="__tabbed_2" type="radio"><div class="tabbed-labels"><label for="__tabbed_2_1">CLI</label><label for="__tabbed_2_2">GUI</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>config<span class="w"> </span>set-ollama<span class="w"> </span>http://seu-servidor:11434/api/generate
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<ol>
+<li>Abra <strong>Configurações</strong></li>
+<li>Va na aba <strong>Ollama</strong></li>
+<li>Altere o endpoint</li>
+<li>Clique em <strong>Testar Conexão</strong> para verificar</li>
+</ol>
+</div>
+</div>
+</div>
+<hr>
+<h2 id="solucao-de-problemas">Solução de problemas<a class="anchor" data-pagefind-ignore href="#solucao-de-problemas" title="Link para esta seção">#</a></h2>
+<h3 id="a-ia-nao-retornou-uma-resposta">"A IA não retornou uma resposta"<a class="anchor" data-pagefind-ignore href="#a-ia-nao-retornou-uma-resposta" title="Link para esta seção">#</a></h3>
+<p>Verifique se o modelo esta respondendo:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>curl<span class="w"> </span>http://localhost:11434/api/generate<span class="w"> </span>-d<span class="w"> </span><span class="s1">'{"model":"llama3:8b","prompt":"test","stream":false}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>.response
+</code></pre></div>
+<p>Se retornar <code>null</code>, o modelo pode estar corrompido:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>ollama<span class="w"> </span>rm<span class="w"> </span>llama3:8b
+ollama<span class="w"> </span>pull<span class="w"> </span>llama3:8b
+</code></pre></div>
+<h3 id="ollama-nao-esta-rodando">Ollama não esta rodando<a class="anchor" data-pagefind-ignore href="#ollama-nao-esta-rodando" title="Link para esta seção">#</a></h3>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>ollama<span class="w"> </span>serve
+</code></pre></div>
+<p>Ou inicie o serviço:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>sudo<span class="w"> </span>systemctl<span class="w"> </span>start<span class="w"> </span>ollama
+</code></pre></div>
+    </article>
+    <nav class="pager" aria-label="Páginas vizinhas">
+      <a class="pager__link pager__link--prev" href="/ThreatDeflect/docs/api-configuration/" rel="prev"><span class="pager__dir"><svg class="icon icon--arrow-left" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H5m6-6-6 6 6 6"/></svg>Anterior</span><span class="pager__title">APIs</span></a>
+      <a class="pager__link pager__link--next" href="/ThreatDeflect/docs/rules-engine/" rel="next"><span class="pager__dir">Próximo<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span><span class="pager__title">Rules Engine</span></a>
+    </nav>
+  </main>
+  <aside class="toc" aria-label="Nesta página">
+    <p class="toc__label">Nesta página</p>
+    <ul class="toc-list" data-toc>
+<li class="toc-list__l2"><a href="#instalacao-do-ollama">Instalação do Ollama</a></li><li class="toc-list__l3"><a href="#verificando-a-instalacao">Verificando a instalação</a></li><li class="toc-list__l3"><a href="#baixando-um-modelo">Baixando um modelo</a></li><li class="toc-list__l2"><a href="#modelos-recomendados">Modelos recomendados</a></li><li class="toc-list__l2"><a href="#usando-no-cli">Usando no CLI</a></li><li class="toc-list__l2"><a href="#usando-na-gui">Usando na GUI</a></li><li class="toc-list__l2"><a href="#configuracao-do-endpoint">Configuração do endpoint</a></li><li class="toc-list__l2"><a href="#solucao-de-problemas">Solução de problemas</a></li><li class="toc-list__l3"><a href="#a-ia-nao-retornou-uma-resposta">&#34;A IA não retornou uma resposta&#34;</a></li><li class="toc-list__l3"><a href="#ollama-nao-esta-rodando">Ollama não esta rodando</a></li>    </ul>
+  </aside>
+</div>
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">Projeto</p>
+        <ul>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect">GitHub</a></li>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect/releases">Releases</a></li>
+          <li><a href="https://crates.io/crates/threatdeflect-core">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Documentação</p>
+        <ul>
+          <li><a href="/ThreatDeflect/docs/installation/">Instalação</a></li>
+          <li><a href="/ThreatDeflect/docs/cli-reference/">Referência da CLI</a></li>
+          <li><a href="/ThreatDeflect/docs/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Licença</p>
+        <ul>
+          <li>GPL-3.0 · <a href="https://github.com/DevGreick">DevGreick</a></li>
+          <li><a href="https://buymeacoffee.com/devgreick">Apoie o projeto</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer><dialog class="finder" data-search data-pagefind="/ThreatDeflect/pagefind/pagefind.js" data-base="/ThreatDeflect/" data-hint="Digite para buscar em todas as páginas." data-loading="Carregando o índice de busca." data-empty="Nada encontrado para" data-error="A busca não carregou. Tente de novo." aria-label="Buscar na documentação">
+  <div class="finder__bar">
+    <svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input class="finder__input" type="search" placeholder="Buscar na documentação" aria-label="Buscar na documentação" autocomplete="off" spellcheck="false" aria-controls="finder-results" data-search-input>
+    <button class="finder__close" type="button" data-search-close><kbd>Esc</kbd><span class="sr">Fechar</span></button>
+  </div>
+  <p class="finder__status" aria-live="polite" data-search-status>Digite para buscar em todas as páginas.</p>
+  <ol class="finder__results" id="finder-results" data-search-results></ol>
+</dialog></body>
+</html>

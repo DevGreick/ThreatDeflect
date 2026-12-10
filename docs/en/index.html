@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThreatDeflect · Documentation</title>
+<meta name="description" content="Overview, first steps, and a map of the docs.">
+<link rel="canonical" href="https://devgreick.github.io/ThreatDeflect/docs/en/">
+<link rel="alternate" hreflang="pt-BR" href="https://devgreick.github.io/ThreatDeflect/docs/">
+<link rel="alternate" hreflang="en" href="https://devgreick.github.io/ThreatDeflect/docs/en/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreatDeflect">
+<meta property="og:title" content="ThreatDeflect · Documentation">
+<meta property="og:description" content="Overview, first steps, and a map of the docs.">
+<meta property="og:url" content="https://devgreick.github.io/ThreatDeflect/docs/en/">
+<meta property="og:image" content="https://devgreick.github.io/ThreatDeflect/assets/logo-256.png?v=52df83a175">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="/ThreatDeflect/assets/favicon-32.png?v=d05788038f" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ThreatDeflect/assets/apple-touch-icon-180.png?v=817318b5b9">
+<link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=orbitron:600,700,800|rajdhani:500,600,700|ibm-plex-sans:400,400i,500,600,700|ibm-plex-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="/ThreatDeflect/assets/site.css?v=f4bc99f5e1">
+<script>(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem("td-theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark";d.classList.add("js")})();</script>
+<script src="/ThreatDeflect/assets/site.js?v=f047d3f45b" defer></script>
+</head>
+<body class="page-doc" data-copy="Copy" data-copied="Copied">
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <div class="masthead__inner">
+    <button class="icon-btn masthead__menu" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle><svg class="icon icon--menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/></svg><span class="sr">Open the index</span></button>
+    <a class="brand" href="/ThreatDeflect/en/"><img class="brand__logo" src="/ThreatDeflect/assets/logo-64.png?v=bf5ef0bb4c" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+<a class="brand__section" href="/ThreatDeflect/docs/en/">Documentation</a>    <nav class="masthead__nav" aria-label="Project">
+      <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest">Download</a>
+      <a href="https://github.com/DevGreick/ThreatDeflect"><svg class="icon icon--github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg><span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog"><svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span class="search-trigger__label">Search</span><kbd>Ctrl K</kbd><span class="sr">Search the documentation</span></button>
+      <div class="langs" role="group" aria-label="Ler em português">
+        <a class="langs__item" href="/ThreatDeflect/docs/" hreflang="pt-BR" lang="pt-BR" title="Português">PT</a>
+        <span class="langs__item" aria-current="true" lang="en" title="English">EN</span>
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between dark and light theme" title="Switch between dark and light theme"><svg class="icon icon--theme" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></button>
+    </div>
+  </div>
+</header><div class="docs">
+  <div class="docs__backdrop" data-nav-backdrop></div>
+  <aside class="sidebar" id="sidebar" aria-label="Documentation" data-sidebar>
+    <div class="sidebar__close"><button class="icon-btn" type="button" data-nav-close><svg class="icon icon--close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="sr">Close</span></button></div>
+    <nav aria-label="Documentation">
+      <p class="sidebar__group">Start</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/" aria-current="page"><span class="sidebar__num">01</span><span class="sidebar__title">Home</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/installation/"><span class="sidebar__num">02</span><span class="sidebar__title">Installation</span></a></li>
+      </ul>
+      <p class="sidebar__group">Usage</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/gui-guide/"><span class="sidebar__num">03</span><span class="sidebar__title">GUI Guide</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/cli-reference/"><span class="sidebar__num">04</span><span class="sidebar__title">CLI Reference</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/api-configuration/"><span class="sidebar__num">05</span><span class="sidebar__title">APIs</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/ai-integration/"><span class="sidebar__num">06</span><span class="sidebar__title">Local AI</span></a></li>
+      </ul>
+      <p class="sidebar__group">Internals</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/rules-engine/"><span class="sidebar__num">07</span><span class="sidebar__title">Rules Engine</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/rust-engine/"><span class="sidebar__num">08</span><span class="sidebar__title">Rust Engine</span></a></li>
+      </ul>
+      <p class="sidebar__group">Project</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/contributing/"><span class="sidebar__num">09</span><span class="sidebar__title">Contributing</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/changelog/"><span class="sidebar__num">10</span><span class="sidebar__title">Changelog</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+  <main class="docs__main" id="main">
+    <article class="prose" data-pagefind-body>
+      <p class="kicker docs__kicker" data-pagefind-ignore>01 · Start</p>
+      <h1 id="threatdeflect">ThreatDeflect</h1>
+      <details class="toc-inline" data-pagefind-ignore>
+        <summary>On this page</summary>
+        <ul class="toc-list">
+<li class="toc-list__l2"><a href="#start-in-three-steps">Start in three steps</a></li><li class="toc-list__l2"><a href="#three-modules">Three modules</a></li><li class="toc-list__l2"><a href="#the-confidence-score">The confidence score</a></li><li class="toc-list__l2"><a href="#highlights">Highlights</a></li>        </ul>
+      </details>
+      
+<p>Scans repositories, local folders, IPs, URLs, and files for leaked secrets, malicious code, and threat indicators. Every finding gets a confidence score, so the report shows real leaks, not noise.</p>
+<h2 id="start-in-three-steps">Start in three steps<a class="anchor" data-pagefind-ignore href="#start-in-three-steps" title="Link to this section">#</a></h2>
+<ol>
+<li>Download the executable for your system from the <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest" rel="noopener">Releases</a> page. Platform-specific steps are in <a href="/ThreatDeflect/docs/en/installation/">Installation</a>.</li>
+<li>Open the app and enter your <strong>VirusTotal</strong> key on the welcome screen or in <strong>Settings</strong>.</li>
+<li>Pick the analysis tab and run it. Scanning a local folder needs no API key.</li>
+</ol>
+<p>Prefer the terminal? With Python 3.11+ and <a href="https://rustup.rs" rel="noopener">Rust</a> installed:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>uv<span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span>git+https://github.com/DevGreick/ThreatDeflect
+threatdeflect<span class="w"> </span>repo<span class="w"> </span>.
+</code></pre></div>
+<h2 id="three-modules">Three modules<a class="anchor" data-pagefind-ignore href="#three-modules" title="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Module</th>
+<th>What it does</th>
+<th>Sources and rules</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Repositories</strong></td>
+<td>Scans GitHub and GitLab repositories and local folders</td>
+<td>62 rules: secrets, malicious dependencies, IOCs, and suspicious patterns</td>
+</tr>
+<tr>
+<td><strong>IOCs</strong></td>
+<td>Looks up IPs and URLs in bulk</td>
+<td>VirusTotal, AbuseIPDB, Shodan, and URLHaus</td>
+</tr>
+<tr>
+<td><strong>Files</strong></td>
+<td>Reputation by SHA256 hash</td>
+<td>VirusTotal and MalwareBazaar</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="the-confidence-score">The confidence score<a class="anchor" data-pagefind-ignore href="#the-confidence-score" title="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Score</th>
+<th>Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.60 or higher</td>
+<td>Becomes a finding: goes into the report, the SARIF file, and <code>--fail-on</code></td>
+</tr>
+<tr>
+<td>0.30 to 0.60</td>
+<td>Stays in review: the "Repo - Revisão" sheet of the Excel report and the <strong>IN REVIEW</strong> counter in the GUI</td>
+</tr>
+<tr>
+<td>Below 0.30</td>
+<td>Discarded</td>
+</tr>
+</tbody>
+</table></div>
+<p>Paranoid mode treats the review band as findings and disregards the repository's own exclusions. In the CLI it is <code>--paranoid</code> (see <a href="/ThreatDeflect/docs/en/cli-reference/#finding-confidence">Finding Confidence</a>); in the GUI, the <a href="/ThreatDeflect/docs/en/gui-guide/#paranoid-mode">Paranoid mode</a> checkbox.</p>
+<h2 id="highlights">Highlights<a class="anchor" data-pagefind-ignore href="#highlights" title="Link to this section">#</a></h2>
+<ul>
+<li><strong>GUI and CLI</strong>: the same analysis in the graphical interface or in the terminal.</li>
+<li><strong>Rust engine</strong>: secret detection runs as native code, bound to Python via PyO3.</li>
+<li><strong>CI ready</strong>: <code>--fail-on</code> gates the pipeline and <code>--sarif</code> writes the file for GitHub code scanning. The full example is in <a href="/ThreatDeflect/docs/en/cli-reference/#ci-usage">CI Usage</a>.</li>
+<li><strong>Local AI</strong>: executive summaries with Ollama, no data sent to the cloud.</li>
+<li><strong>Reads, never runs</strong>: nothing from the scanned repository is executed, and offline mode sends no dependencies or URLs to external services. See <a href="/ThreatDeflect/docs/en/cli-reference/#third-party-code">Third-Party Code</a>.</li>
+<li><strong>Reports</strong>: Excel and PDF.</li>
+<li><strong>Protected keys</strong>: stored in the system keyring. Files are never uploaded, only the hash.</li>
+<li><strong>Bilingual</strong>: Portuguese and English, in the CLI and the GUI.</li>
+</ul>
+    </article>
+    <section class="map" aria-labelledby="map-title">
+      <h2 class="map__title" id="map-title">Documentation map</h2>
+      <div class="map__group">
+        <p class="map__label">Start</p>
+        <ul class="map__list">
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/installation/"><span class="map__num">02</span><span class="map__name">Installation</span><span class="map__desc">Executables, direct install, source code, and uninstall.</span></a></li>
+        </ul>
+      </div>
+      <div class="map__group">
+        <p class="map__label">Usage</p>
+        <ul class="map__list">
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/gui-guide/"><span class="map__num">03</span><span class="map__name">GUI Guide</span><span class="map__desc">How to use the graphical interface.</span></a></li>
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/cli-reference/"><span class="map__num">04</span><span class="map__name">CLI Reference</span><span class="map__desc">Every command, with examples and CI usage.</span></a></li>
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/api-configuration/"><span class="map__num">05</span><span class="map__name">APIs</span><span class="map__desc">How to set up VirusTotal, Shodan, and the other sources.</span></a></li>
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/ai-integration/"><span class="map__num">06</span><span class="map__name">Local AI</span><span class="map__desc">Ollama setup and recommended models.</span></a></li>
+        </ul>
+      </div>
+      <div class="map__group">
+        <p class="map__label">Internals</p>
+        <ul class="map__list">
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/rules-engine/"><span class="map__num">07</span><span class="map__name">Rules Engine</span><span class="map__desc">rules.yaml, calibration, and the rule list.</span></a></li>
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/rust-engine/"><span class="map__num">08</span><span class="map__name">Rust Engine</span><span class="map__desc">Building and inner workings of the hybrid engine.</span></a></li>
+        </ul>
+      </div>
+      <div class="map__group">
+        <p class="map__label">Project</p>
+        <ul class="map__list">
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/contributing/"><span class="map__num">09</span><span class="map__name">Contributing</span><span class="map__desc">How to contribute to the project.</span></a></li>
+          <li><a class="map__card" href="/ThreatDeflect/docs/en/changelog/"><span class="map__num">10</span><span class="map__name">Changelog</span><span class="map__desc">Version history.</span></a></li>
+        </ul>
+      </div>
+    </section>
+    <nav class="pager" aria-label="Adjacent pages">
+      <a class="pager__link pager__link--next" href="/ThreatDeflect/docs/en/installation/" rel="next"><span class="pager__dir">Next<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span><span class="pager__title">Installation</span></a>
+    </nav>
+  </main>
+  <aside class="toc" aria-label="On this page">
+    <p class="toc__label">On this page</p>
+    <ul class="toc-list" data-toc>
+<li class="toc-list__l2"><a href="#start-in-three-steps">Start in three steps</a></li><li class="toc-list__l2"><a href="#three-modules">Three modules</a></li><li class="toc-list__l2"><a href="#the-confidence-score">The confidence score</a></li><li class="toc-list__l2"><a href="#highlights">Highlights</a></li>    </ul>
+  </aside>
+</div>
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">Project</p>
+        <ul>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect">GitHub</a></li>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect/releases">Releases</a></li>
+          <li><a href="https://crates.io/crates/threatdeflect-core">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Documentation</p>
+        <ul>
+          <li><a href="/ThreatDeflect/docs/en/installation/">Installation</a></li>
+          <li><a href="/ThreatDeflect/docs/en/cli-reference/">CLI Reference</a></li>
+          <li><a href="/ThreatDeflect/docs/en/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">License</p>
+        <ul>
+          <li>GPL-3.0 · <a href="https://github.com/DevGreick">DevGreick</a></li>
+          <li><a href="https://buymeacoffee.com/devgreick">Support the project</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer><dialog class="finder" data-search data-pagefind="/ThreatDeflect/pagefind/pagefind.js" data-base="/ThreatDeflect/" data-hint="Type to search every page." data-loading="Loading the search index." data-empty="Nothing found for" data-error="Search failed to load. Try again." aria-label="Search the documentation">
+  <div class="finder__bar">
+    <svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input class="finder__input" type="search" placeholder="Search the documentation" aria-label="Search the documentation" autocomplete="off" spellcheck="false" aria-controls="finder-results" data-search-input>
+    <button class="finder__close" type="button" data-search-close><kbd>Esc</kbd><span class="sr">Close</span></button>
+  </div>
+  <p class="finder__status" aria-live="polite" data-search-status>Type to search every page.</p>
+  <ol class="finder__results" id="finder-results" data-search-results></ol>
+</dialog></body>
+</html>

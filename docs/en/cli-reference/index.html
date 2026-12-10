@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLI Reference · ThreatDeflect</title>
+<meta name="description" content="Every command, with examples and CI usage.">
+<link rel="canonical" href="https://devgreick.github.io/ThreatDeflect/docs/en/cli-reference/">
+<link rel="alternate" hreflang="pt-BR" href="https://devgreick.github.io/ThreatDeflect/docs/cli-reference/">
+<link rel="alternate" hreflang="en" href="https://devgreick.github.io/ThreatDeflect/docs/en/cli-reference/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreatDeflect">
+<meta property="og:title" content="CLI Reference · ThreatDeflect">
+<meta property="og:description" content="Every command, with examples and CI usage.">
+<meta property="og:url" content="https://devgreick.github.io/ThreatDeflect/docs/en/cli-reference/">
+<meta property="og:image" content="https://devgreick.github.io/ThreatDeflect/assets/logo-256.png?v=52df83a175">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="/ThreatDeflect/assets/favicon-32.png?v=d05788038f" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ThreatDeflect/assets/apple-touch-icon-180.png?v=817318b5b9">
+<link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=orbitron:600,700,800|rajdhani:500,600,700|ibm-plex-sans:400,400i,500,600,700|ibm-plex-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="/ThreatDeflect/assets/site.css?v=f4bc99f5e1">
+<script>(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem("td-theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark";d.classList.add("js")})();</script>
+<script src="/ThreatDeflect/assets/site.js?v=f047d3f45b" defer></script>
+</head>
+<body class="page-doc" data-copy="Copy" data-copied="Copied">
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <div class="masthead__inner">
+    <button class="icon-btn masthead__menu" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle><svg class="icon icon--menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/></svg><span class="sr">Open the index</span></button>
+    <a class="brand" href="/ThreatDeflect/en/"><img class="brand__logo" src="/ThreatDeflect/assets/logo-64.png?v=bf5ef0bb4c" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+<a class="brand__section" href="/ThreatDeflect/docs/en/">Documentation</a>    <nav class="masthead__nav" aria-label="Project">
+      <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest">Download</a>
+      <a href="https://github.com/DevGreick/ThreatDeflect"><svg class="icon icon--github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg><span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog"><svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span class="search-trigger__label">Search</span><kbd>Ctrl K</kbd><span class="sr">Search the documentation</span></button>
+      <div class="langs" role="group" aria-label="Ler em português">
+        <a class="langs__item" href="/ThreatDeflect/docs/cli-reference/" hreflang="pt-BR" lang="pt-BR" title="Português">PT</a>
+        <span class="langs__item" aria-current="true" lang="en" title="English">EN</span>
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between dark and light theme" title="Switch between dark and light theme"><svg class="icon icon--theme" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></button>
+    </div>
+  </div>
+</header><div class="docs">
+  <div class="docs__backdrop" data-nav-backdrop></div>
+  <aside class="sidebar" id="sidebar" aria-label="Documentation" data-sidebar>
+    <div class="sidebar__close"><button class="icon-btn" type="button" data-nav-close><svg class="icon icon--close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="sr">Close</span></button></div>
+    <nav aria-label="Documentation">
+      <p class="sidebar__group">Start</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/"><span class="sidebar__num">01</span><span class="sidebar__title">Home</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/installation/"><span class="sidebar__num">02</span><span class="sidebar__title">Installation</span></a></li>
+      </ul>
+      <p class="sidebar__group">Usage</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/gui-guide/"><span class="sidebar__num">03</span><span class="sidebar__title">GUI Guide</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/cli-reference/" aria-current="page"><span class="sidebar__num">04</span><span class="sidebar__title">CLI Reference</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/api-configuration/"><span class="sidebar__num">05</span><span class="sidebar__title">APIs</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/ai-integration/"><span class="sidebar__num">06</span><span class="sidebar__title">Local AI</span></a></li>
+      </ul>
+      <p class="sidebar__group">Internals</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/rules-engine/"><span class="sidebar__num">07</span><span class="sidebar__title">Rules Engine</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/rust-engine/"><span class="sidebar__num">08</span><span class="sidebar__title">Rust Engine</span></a></li>
+      </ul>
+      <p class="sidebar__group">Project</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/contributing/"><span class="sidebar__num">09</span><span class="sidebar__title">Contributing</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/changelog/"><span class="sidebar__num">10</span><span class="sidebar__title">Changelog</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+  <main class="docs__main" id="main">
+    <article class="prose" data-pagefind-body>
+      <p class="kicker docs__kicker" data-pagefind-ignore>04 · Usage</p>
+      <h1 id="cli-reference">CLI Reference</h1>
+      <details class="toc-inline" data-pagefind-ignore>
+        <summary>On this page</summary>
+        <ul class="toc-list">
+<li class="toc-list__l2"><a href="#general-usage">General Usage</a></li><li class="toc-list__l3"><a href="#language">Language</a></li><li class="toc-list__l2"><a href="#threatdeflect-ioc">threatdeflect ioc</a></li><li class="toc-list__l3"><a href="#examples">Examples</a></li><li class="toc-list__l2"><a href="#threatdeflect-file">threatdeflect file</a></li><li class="toc-list__l3"><a href="#examples_1">Examples</a></li><li class="toc-list__l2"><a href="#threatdeflect-repo">threatdeflect repo</a></li><li class="toc-list__l3"><a href="#finding-confidence">Finding Confidence</a></li><li class="toc-list__l3"><a href="#third-party-code">Third-Party Code</a></li><li class="toc-list__l3"><a href="#examples_2">Examples</a></li><li class="toc-list__l3"><a href="#ci-usage">CI Usage</a></li><li class="toc-list__l2"><a href="#threatdeflect-config">threatdeflect config</a></li><li class="toc-list__l3"><a href="#available-services">Available Services</a></li><li class="toc-list__l3"><a href="#initial-setup-example">Initial Setup Example</a></li><li class="toc-list__l3"><a href="#environment-variables">Environment Variables</a></li><li class="toc-list__l2"><a href="#platform-examples">Platform Examples</a></li>        </ul>
+      </details>
+      
+<h2 id="general-usage">General Usage<a class="anchor" data-pagefind-ignore href="#general-usage" title="Link to this section">#</a></h2>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span><span class="o">[</span>COMMAND<span class="o">]</span><span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+</code></pre></div>
+<p>To see help for any command:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>--help
+threatdeflect<span class="w"> </span>repo<span class="w"> </span>--help
+threatdeflect<span class="w"> </span>config<span class="w"> </span>--help
+</code></pre></div>
+<h3 id="language">Language<a class="anchor" data-pagefind-ignore href="#language" title="Link to this section">#</a></h3>
+<p>The CLI supports Portuguese (BR) and English (US). To switch:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>config<span class="w"> </span>set-lang<span class="w"> </span>pt_br
+threatdeflect<span class="w"> </span>config<span class="w"> </span>set-lang<span class="w"> </span>en_us
+</code></pre></div>
+<hr>
+<h2 id="threatdeflect-ioc"><code>threatdeflect ioc</code><a class="anchor" data-pagefind-ignore href="#threatdeflect-ioc" title="Link to this section">#</a></h2>
+<p>IOC analysis (IPs, URLs, and domains).</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>ioc<span class="w"> </span><span class="o">[</span>TARGETS...<span class="o">]</span><span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+</code></pre></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Argument / Option</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TARGETS</code></td>
+<td>One or more IPs, URLs, or domains separated by spaces</td>
+</tr>
+<tr>
+<td><code>--file</code>, <code>-f</code></td>
+<td>File with targets, one per line. Can be combined with inline targets</td>
+</tr>
+<tr>
+<td><code>--output</code>, <code>-o</code></td>
+<td>Report path (default: <code>Analise_IOCs.xlsx</code>)</td>
+</tr>
+<tr>
+<td><code>--ai</code></td>
+<td>Ollama model for the summary (e.g., <code>llama3</code>, <code>gpt-oss:20b</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="examples">Examples<a class="anchor" data-pagefind-ignore href="#examples" title="Link to this section">#</a></h3>
+<p>A single target, several targets with an AI summary, and targets read from a file:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>ioc<span class="w"> </span><span class="m">8</span>.8.8.8
+threatdeflect<span class="w"> </span>ioc<span class="w"> </span><span class="m">8</span>.8.8.8<span class="w"> </span><span class="m">1</span>.1.1.1<span class="w"> </span>https://evil.com<span class="w"> </span>--ai<span class="w"> </span>gpt-oss:20b
+threatdeflect<span class="w"> </span>ioc<span class="w"> </span>-f<span class="w"> </span>targets.txt<span class="w"> </span>-o<span class="w"> </span>report.xlsx
+</code></pre></div>
+<hr>
+<h2 id="threatdeflect-file"><code>threatdeflect file</code><a class="anchor" data-pagefind-ignore href="#threatdeflect-file" title="Link to this section">#</a></h2>
+<p>File analysis by SHA256 hash. The hash is calculated locally and looked up on VirusTotal and MalwareBazaar. <strong>No files are uploaded.</strong></p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>file<span class="w"> </span>FILE<span class="w"> </span><span class="o">[</span>FILE...<span class="o">]</span><span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+</code></pre></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Argument / Option</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FILE</code></td>
+<td>One or more local file paths</td>
+</tr>
+<tr>
+<td><code>--output</code>, <code>-o</code></td>
+<td>Report path (default: <code>Analise_Arquivos.xlsx</code>)</td>
+</tr>
+<tr>
+<td><code>--ai</code></td>
+<td>Ollama model for the summary</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="examples_1">Examples<a class="anchor" data-pagefind-ignore href="#examples_1" title="Link to this section">#</a></h3>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>file<span class="w"> </span>suspicious.exe
+threatdeflect<span class="w"> </span>file<span class="w"> </span>malware.dll<span class="w"> </span>trojan.pdf<span class="w"> </span>--ai<span class="w"> </span>llama3<span class="w"> </span>-o<span class="w"> </span>audit.xlsx
+</code></pre></div>
+<hr>
+<h2 id="threatdeflect-repo"><code>threatdeflect repo</code><a class="anchor" data-pagefind-ignore href="#threatdeflect-repo" title="Link to this section">#</a></h2>
+<p>Scans GitHub and GitLab repositories or local folders. Detects exposed secrets, vulnerable dependencies, IOCs, and suspicious patterns. Remote repositories are read through the API, without cloning.</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>repo<span class="w"> </span>TARGET<span class="w"> </span><span class="o">[</span>TARGET...<span class="o">]</span><span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+</code></pre></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Argument / Option</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TARGET</code></td>
+<td>A GitHub or GitLab repository URL, or a local folder path</td>
+</tr>
+<tr>
+<td><code>--output</code>, <code>-o</code></td>
+<td>Report path (default: <code>Analise_Repositorios.xlsx</code>)</td>
+</tr>
+<tr>
+<td><code>--ai</code></td>
+<td>Ollama model for the summary</td>
+</tr>
+<tr>
+<td><code>--paranoid</code>, <code>-p</code></td>
+<td>Also report medium-confidence items as findings, and disregard the repository's own exclusions</td>
+</tr>
+<tr>
+<td><code>--offline</code></td>
+<td>Skip external services: dependencies and URLs are not sent to OSV, VirusTotal, or URLhaus</td>
+</tr>
+<tr>
+<td><code>--fail-on</code></td>
+<td>Exit with code 2 when a finding at or above this severity exists: <code>critical</code>, <code>high</code>, <code>medium</code>, <code>low</code>, or <code>none</code> (default)</td>
+</tr>
+<tr>
+<td><code>--sarif</code></td>
+<td>Also write findings as SARIF 2.1.0 to this path</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="finding-confidence">Finding Confidence<a class="anchor" data-pagefind-ignore href="#finding-confidence" title="Link to this section">#</a></h3>
+<p>Every finding gets a confidence score from 0 to 1, based on its context: test or example files, placeholder-looking values, entropy, and variable names.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Score</th>
+<th>Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.60 or higher</td>
+<td>Reported: goes into the report, the SARIF file, and <code>--fail-on</code></td>
+</tr>
+<tr>
+<td>0.30 to 0.60</td>
+<td>Kept for review: the "Repo - Revisão" sheet of the Excel report and the <strong>IN REVIEW</strong> counter in the GUI</td>
+</tr>
+<tr>
+<td>Below 0.30</td>
+<td>Discarded</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>--paranoid</code> promotes the review band to findings and disregards exclusions that come from the repository itself: its <code>.threatdeflectignore</code> and, for local folders, its <code>.gitignore</code>. Without it, the log tells you how many files and findings those exclusions hid. Use it for one-off audits, such as a suspected leak, an old repository, or third-party code. In everyday CI it only adds noise.</p>
+<h3 id="third-party-code">Third-Party Code<a class="anchor" data-pagefind-ignore href="#third-party-code" title="Link to this section">#</a></h3>
+<p>ThreatDeflect only reads files. It never runs anything from the repository, never installs dependencies, and never follows symbolic links. For third-party code, prefer the URL, which reads through the API without downloading the repository, and combine <code>--paranoid</code> with <code>--offline</code>:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>repo<span class="w"> </span>https://github.com/org/suspicious-repo<span class="w"> </span>--paranoid<span class="w"> </span>--offline
+</code></pre></div>
+<p><code>--offline</code> only skips the vulnerable-dependency check and URL reputation; secret and suspicious-pattern detection works the same. Zero findings means no rule fired, not that the code is safe to run.</p>
+<p>Antivirus software with real-time protection, such as Microsoft Defender, scans every file a program reads. If the folder holds known malware, it may raise an alert or quarantine the file during the analysis. That is the antivirus doing its job: the file was already on disk, and reading it runs nothing. A quarantined file is left out of the analysis.</p>
+<h3 id="examples_2">Examples<a class="anchor" data-pagefind-ignore href="#examples_2" title="Link to this section">#</a></h3>
+<p>One repository, two repositories with an AI summary, a local folder in paranoid mode, and a CI scan with SARIF output:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>repo<span class="w"> </span>https://github.com/org/repo
+threatdeflect<span class="w"> </span>repo<span class="w"> </span>https://github.com/org/repo1<span class="w"> </span>https://gitlab.com/org/repo2<span class="w"> </span>--ai<span class="w"> </span>mistral
+threatdeflect<span class="w"> </span>repo<span class="w"> </span>~/projects/api<span class="w"> </span>--paranoid
+threatdeflect<span class="w"> </span>repo<span class="w"> </span>.<span class="w"> </span>--fail-on<span class="w"> </span>high<span class="w"> </span>--sarif<span class="w"> </span>threatdeflect.sarif
+</code></pre></div>
+<h3 id="ci-usage">CI Usage<a class="anchor" data-pagefind-ignore href="#ci-usage" title="Link to this section">#</a></h3>
+<p>With <code>--fail-on</code>, the command exits with code 2 when it finds something at or above the chosen severity, which is enough to fail the pipeline. The file written by <code>--sarif</code> can be uploaded to GitHub code scanning, and the findings show up in the repository's <strong>Security</strong> tab.</p>
+<div class="language-yaml highlight" data-lang="yaml"><pre><span></span><code><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ThreatDeflect</span>
+
+<span class="nt">on</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">push</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">pull_request</span><span class="p p-Indicator">]</span>
+
+<span class="nt">permissions</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">contents</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">read</span>
+<span class="w">  </span><span class="nt">security-events</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">write</span>
+
+<span class="nt">jobs</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">scan</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pipx install git+https://github.com/DevGreick/ThreatDeflect</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">threatdeflect repo . --fail-on high --sarif threatdeflect.sarif</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">github/codeql-action/upload-sarif@v4</span>
+<span class="w">        </span><span class="nt">if</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always()</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">sarif_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">threatdeflect.sarif</span>
+</code></pre></div>
+<p>Scanning a local folder needs no API key. Installing with <code>pipx</code> compiles the Rust engine, and GitHub runners already ship with Rust. On private repositories, SARIF uploads require GitHub Code Security.</p>
+<hr>
+<h2 id="threatdeflect-config"><code>threatdeflect config</code><a class="anchor" data-pagefind-ignore href="#threatdeflect-config" title="Link to this section">#</a></h2>
+<p>Settings management.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Subcommand</th>
+<th>Description</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>config set SERVICE KEY</code></td>
+<td>Sets an API key</td>
+<td><code>config set virustotal YOUR_KEY</code></td>
+</tr>
+<tr>
+<td><code>config set-ollama URL</code></td>
+<td>Sets the Ollama endpoint</td>
+<td><code>config set-ollama http://localhost:11434/api/generate</code></td>
+</tr>
+<tr>
+<td><code>config set-log-path PATH</code></td>
+<td>Sets the log file path</td>
+<td><code>config set-log-path /var/log/td.log</code></td>
+</tr>
+<tr>
+<td><code>config set-lang LANG</code></td>
+<td>Sets the language</td>
+<td><code>config set-lang en_us</code></td>
+</tr>
+<tr>
+<td><code>config show</code></td>
+<td>Shows settings, API key status, and Ollama models</td>
+<td><code>config show</code></td>
+</tr>
+<tr>
+<td><code>config reset</code></td>
+<td>Deletes the keyring keys, settings, cache, and log. Use it before uninstalling; <code>--yes</code> skips the prompt</td>
+<td><code>config reset</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="available-services">Available Services<a class="anchor" data-pagefind-ignore href="#available-services" title="Link to this section">#</a></h3>
+<p><code>virustotal</code> · <code>abuseipdb</code> · <code>urlhaus</code> · <code>shodan</code> · <code>malwarebazaar</code> · <code>github</code> · <code>gitlab</code></p>
+<h3 id="initial-setup-example">Initial Setup Example<a class="anchor" data-pagefind-ignore href="#initial-setup-example" title="Link to this section">#</a></h3>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>virustotal<span class="w"> </span>YOUR_VT_KEY
+threatdeflect<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>abuseipdb<span class="w"> </span>YOUR_ABUSE_KEY
+threatdeflect<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>github<span class="w"> </span>YOUR_GH_TOKEN
+threatdeflect<span class="w"> </span>config<span class="w"> </span>set-lang<span class="w"> </span>en_us
+threatdeflect<span class="w"> </span>config<span class="w"> </span>show
+</code></pre></div>
+<div class="admonition info">
+<p class="admonition-title">Security</p>
+<p>Keys are stored in the operating system's keyring, not in text files.</p>
+</div>
+<h3 id="environment-variables">Environment Variables<a class="anchor" data-pagefind-ignore href="#environment-variables" title="Link to this section">#</a></h3>
+<p>Every key can also come from an environment variable, which takes priority over the keyring. This is the recommended path for CI and containers.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Variable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VirusTotal</td>
+<td><code>THREATDEFLECT_VIRUSTOTAL_API_KEY</code></td>
+</tr>
+<tr>
+<td>AbuseIPDB</td>
+<td><code>THREATDEFLECT_ABUSEIPDB_API_KEY</code></td>
+</tr>
+<tr>
+<td>URLHaus</td>
+<td><code>THREATDEFLECT_URLHAUS_API_KEY</code></td>
+</tr>
+<tr>
+<td>Shodan</td>
+<td><code>THREATDEFLECT_SHODAN_API_KEY</code></td>
+</tr>
+<tr>
+<td>MalwareBazaar</td>
+<td><code>THREATDEFLECT_MALWAREBAZAAR_API_KEY</code></td>
+</tr>
+<tr>
+<td>GitHub</td>
+<td><code>THREATDEFLECT_GITHUB_API_KEY</code></td>
+</tr>
+<tr>
+<td>GitLab</td>
+<td><code>THREATDEFLECT_GITLAB_API_KEY</code></td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="platform-examples">Platform Examples<a class="anchor" data-pagefind-ignore href="#platform-examples" title="Link to this section">#</a></h2>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">Linux / macOS</label><label for="__tabbed_1_2">Windows (PowerShell)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>ioc<span class="w"> </span><span class="m">8</span>.8.8.8<span class="w"> </span>--ai<span class="w"> </span>llama3
+threatdeflect<span class="w"> </span>file<span class="w"> </span>~/Downloads/suspicious.bin
+threatdeflect<span class="w"> </span>repo<span class="w"> </span>https://github.com/org/repo<span class="w"> </span>-o<span class="w"> </span>audit.xlsx
+threatdeflect<span class="w"> </span>repo<span class="w"> </span>~/projects/api<span class="w"> </span>--fail-on<span class="w"> </span>high
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-powershell highlight" data-lang="powershell"><pre><span></span><code><span class="n">threatdeflect</span> <span class="n">ioc</span> <span class="n">8</span><span class="p">.</span><span class="n">8</span><span class="p">.</span><span class="n">8</span><span class="p">.</span><span class="n">8</span> <span class="p">-</span><span class="n">-ai</span> <span class="n">gpt-oss</span><span class="p">:</span><span class="n">20b</span>
+<span class="n">threatdeflect</span> <span class="n">file</span> <span class="n">C</span><span class="p">:\</span><span class="n">Users</span><span class="p">\</span><span class="n">User</span><span class="p">\</span><span class="n">Downloads</span><span class="p">\</span><span class="n">suspicious</span><span class="p">.</span><span class="n">exe</span>
+<span class="n">threatdeflect</span> <span class="n">repo</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">org</span><span class="p">/</span><span class="n">repo</span> <span class="n">-o</span> <span class="n">C</span><span class="p">:\</span><span class="n">Users</span><span class="p">\</span><span class="n">User</span><span class="p">\</span><span class="n">Desktop</span><span class="p">\</span><span class="n">report</span><span class="p">.</span><span class="n">xlsx</span>
+<span class="n">threatdeflect</span> <span class="n">repo</span> <span class="n">C</span><span class="p">:\</span><span class="n">Projects</span><span class="p">\</span><span class="n">api</span> <span class="p">-</span><span class="n">-fail-on</span> <span class="n">high</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+    </article>
+    <nav class="pager" aria-label="Adjacent pages">
+      <a class="pager__link pager__link--prev" href="/ThreatDeflect/docs/en/gui-guide/" rel="prev"><span class="pager__dir"><svg class="icon icon--arrow-left" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H5m6-6-6 6 6 6"/></svg>Previous</span><span class="pager__title">GUI Guide</span></a>
+      <a class="pager__link pager__link--next" href="/ThreatDeflect/docs/en/api-configuration/" rel="next"><span class="pager__dir">Next<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span><span class="pager__title">APIs</span></a>
+    </nav>
+  </main>
+  <aside class="toc" aria-label="On this page">
+    <p class="toc__label">On this page</p>
+    <ul class="toc-list" data-toc>
+<li class="toc-list__l2"><a href="#general-usage">General Usage</a></li><li class="toc-list__l3"><a href="#language">Language</a></li><li class="toc-list__l2"><a href="#threatdeflect-ioc">threatdeflect ioc</a></li><li class="toc-list__l3"><a href="#examples">Examples</a></li><li class="toc-list__l2"><a href="#threatdeflect-file">threatdeflect file</a></li><li class="toc-list__l3"><a href="#examples_1">Examples</a></li><li class="toc-list__l2"><a href="#threatdeflect-repo">threatdeflect repo</a></li><li class="toc-list__l3"><a href="#finding-confidence">Finding Confidence</a></li><li class="toc-list__l3"><a href="#third-party-code">Third-Party Code</a></li><li class="toc-list__l3"><a href="#examples_2">Examples</a></li><li class="toc-list__l3"><a href="#ci-usage">CI Usage</a></li><li class="toc-list__l2"><a href="#threatdeflect-config">threatdeflect config</a></li><li class="toc-list__l3"><a href="#available-services">Available Services</a></li><li class="toc-list__l3"><a href="#initial-setup-example">Initial Setup Example</a></li><li class="toc-list__l3"><a href="#environment-variables">Environment Variables</a></li><li class="toc-list__l2"><a href="#platform-examples">Platform Examples</a></li>    </ul>
+  </aside>
+</div>
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">Project</p>
+        <ul>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect">GitHub</a></li>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect/releases">Releases</a></li>
+          <li><a href="https://crates.io/crates/threatdeflect-core">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Documentation</p>
+        <ul>
+          <li><a href="/ThreatDeflect/docs/en/installation/">Installation</a></li>
+          <li><a href="/ThreatDeflect/docs/en/cli-reference/">CLI Reference</a></li>
+          <li><a href="/ThreatDeflect/docs/en/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">License</p>
+        <ul>
+          <li>GPL-3.0 · <a href="https://github.com/DevGreick">DevGreick</a></li>
+          <li><a href="https://buymeacoffee.com/devgreick">Support the project</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer><dialog class="finder" data-search data-pagefind="/ThreatDeflect/pagefind/pagefind.js" data-base="/ThreatDeflect/" data-hint="Type to search every page." data-loading="Loading the search index." data-empty="Nothing found for" data-error="Search failed to load. Try again." aria-label="Search the documentation">
+  <div class="finder__bar">
+    <svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input class="finder__input" type="search" placeholder="Search the documentation" aria-label="Search the documentation" autocomplete="off" spellcheck="false" aria-controls="finder-results" data-search-input>
+    <button class="finder__close" type="button" data-search-close><kbd>Esc</kbd><span class="sr">Close</span></button>
+  </div>
+  <p class="finder__status" aria-live="polite" data-search-status>Type to search every page.</p>
+  <ol class="finder__results" id="finder-results" data-search-results></ol>
+</dialog></body>
+</html>

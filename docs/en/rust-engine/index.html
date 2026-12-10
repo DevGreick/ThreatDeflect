@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rust Engine · ThreatDeflect</title>
+<meta name="description" content="Building and inner workings of the hybrid engine.">
+<link rel="canonical" href="https://devgreick.github.io/ThreatDeflect/docs/en/rust-engine/">
+<link rel="alternate" hreflang="pt-BR" href="https://devgreick.github.io/ThreatDeflect/docs/rust-engine/">
+<link rel="alternate" hreflang="en" href="https://devgreick.github.io/ThreatDeflect/docs/en/rust-engine/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreatDeflect">
+<meta property="og:title" content="Rust Engine · ThreatDeflect">
+<meta property="og:description" content="Building and inner workings of the hybrid engine.">
+<meta property="og:url" content="https://devgreick.github.io/ThreatDeflect/docs/en/rust-engine/">
+<meta property="og:image" content="https://devgreick.github.io/ThreatDeflect/assets/logo-256.png?v=52df83a175">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="/ThreatDeflect/assets/favicon-32.png?v=d05788038f" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ThreatDeflect/assets/apple-touch-icon-180.png?v=817318b5b9">
+<link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=orbitron:600,700,800|rajdhani:500,600,700|ibm-plex-sans:400,400i,500,600,700|ibm-plex-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="/ThreatDeflect/assets/site.css?v=f4bc99f5e1">
+<script>(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem("td-theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark";d.classList.add("js")})();</script>
+<script src="/ThreatDeflect/assets/site.js?v=f047d3f45b" defer></script>
+</head>
+<body class="page-doc" data-copy="Copy" data-copied="Copied">
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <div class="masthead__inner">
+    <button class="icon-btn masthead__menu" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle><svg class="icon icon--menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/></svg><span class="sr">Open the index</span></button>
+    <a class="brand" href="/ThreatDeflect/en/"><img class="brand__logo" src="/ThreatDeflect/assets/logo-64.png?v=bf5ef0bb4c" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+<a class="brand__section" href="/ThreatDeflect/docs/en/">Documentation</a>    <nav class="masthead__nav" aria-label="Project">
+      <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest">Download</a>
+      <a href="https://github.com/DevGreick/ThreatDeflect"><svg class="icon icon--github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg><span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog"><svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span class="search-trigger__label">Search</span><kbd>Ctrl K</kbd><span class="sr">Search the documentation</span></button>
+      <div class="langs" role="group" aria-label="Ler em português">
+        <a class="langs__item" href="/ThreatDeflect/docs/rust-engine/" hreflang="pt-BR" lang="pt-BR" title="Português">PT</a>
+        <span class="langs__item" aria-current="true" lang="en" title="English">EN</span>
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between dark and light theme" title="Switch between dark and light theme"><svg class="icon icon--theme" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></button>
+    </div>
+  </div>
+</header><div class="docs">
+  <div class="docs__backdrop" data-nav-backdrop></div>
+  <aside class="sidebar" id="sidebar" aria-label="Documentation" data-sidebar>
+    <div class="sidebar__close"><button class="icon-btn" type="button" data-nav-close><svg class="icon icon--close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="sr">Close</span></button></div>
+    <nav aria-label="Documentation">
+      <p class="sidebar__group">Start</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/"><span class="sidebar__num">01</span><span class="sidebar__title">Home</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/installation/"><span class="sidebar__num">02</span><span class="sidebar__title">Installation</span></a></li>
+      </ul>
+      <p class="sidebar__group">Usage</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/gui-guide/"><span class="sidebar__num">03</span><span class="sidebar__title">GUI Guide</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/cli-reference/"><span class="sidebar__num">04</span><span class="sidebar__title">CLI Reference</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/api-configuration/"><span class="sidebar__num">05</span><span class="sidebar__title">APIs</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/ai-integration/"><span class="sidebar__num">06</span><span class="sidebar__title">Local AI</span></a></li>
+      </ul>
+      <p class="sidebar__group">Internals</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/rules-engine/"><span class="sidebar__num">07</span><span class="sidebar__title">Rules Engine</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/rust-engine/" aria-current="page"><span class="sidebar__num">08</span><span class="sidebar__title">Rust Engine</span></a></li>
+      </ul>
+      <p class="sidebar__group">Project</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/contributing/"><span class="sidebar__num">09</span><span class="sidebar__title">Contributing</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/changelog/"><span class="sidebar__num">10</span><span class="sidebar__title">Changelog</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+  <main class="docs__main" id="main">
+    <article class="prose" data-pagefind-body>
+      <p class="kicker docs__kicker" data-pagefind-ignore>08 · Internals</p>
+      <h1 id="rust-engine">Rust Engine</h1>
+      <details class="toc-inline" data-pagefind-ignore>
+        <summary>On this page</summary>
+        <ul class="toc-list">
+<li class="toc-list__l2"><a href="#what-the-rust-engine-accelerates">What the Rust engine accelerates</a></li><li class="toc-list__l2"><a href="#using-as-a-standalone-rust-crate-independent-from-python">Using as a standalone Rust crate (independent from Python)</a></li><li class="toc-list__l2"><a href="#automatic-fallback">Automatic fallback</a></li><li class="toc-list__l2"><a href="#compiling-for-python">Compiling for Python</a></li><li class="toc-list__l3"><a href="#requirements">Requirements</a></li><li class="toc-list__l3"><a href="#compilation">Compilation</a></li><li class="toc-list__l3"><a href="#verifying-the-installation">Verifying the installation</a></li><li class="toc-list__l2"><a href="#architecture">Architecture</a></li><li class="toc-list__l2"><a href="#memory-safety">Memory safety</a></li><li class="toc-list__l2"><a href="#rust-dependencies">Rust dependencies</a></li>        </ul>
+      </details>
+      
+<p>ThreatDeflect has a hybrid Rust engine compiled via <strong>Maturin/PyO3</strong> that provides native performance for the heaviest analysis operations.</p>
+<p>The engine is published as an independent crate on crates.io: <a href="https://crates.io/crates/threatdeflect-core" rel="noopener"><strong>threatdeflect-core</strong></a></p>
+<hr>
+<h2 id="what-the-rust-engine-accelerates">What the Rust engine accelerates<a class="anchor" data-pagefind-ignore href="#what-the-rust-engine-accelerates" title="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Secret detection</td>
+<td>Compiles and executes all regex rules from rules.yaml</td>
+</tr>
+<tr>
+<td>Entropy calculation</td>
+<td>Identifies high-entropy strings (possible secrets)</td>
+</tr>
+<tr>
+<td>Confidence scoring</td>
+<td>Adjusts confidence by entropy, file context, and placeholders</td>
+</tr>
+<tr>
+<td>Context analysis</td>
+<td>Validates whether suspicious commands are in a safe context (comments, docs)</td>
+</tr>
+<tr>
+<td>Base64 detection</td>
+<td>Finds obfuscated IOCs in Base64</td>
+</tr>
+<tr>
+<td>URL extraction</td>
+<td>Identifies direct URLs in source code</td>
+</tr>
+<tr>
+<td>Paste Service C2</td>
+<td>Detects paste service URLs used as C2/staging</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="using-as-a-standalone-rust-crate-independent-from-python">Using as a standalone Rust crate (independent from Python)<a class="anchor" data-pagefind-ignore href="#using-as-a-standalone-rust-crate-independent-from-python" title="Link to this section">#</a></h2>
+<p>Add to your <code>Cargo.toml</code>:</p>
+<div class="language-toml highlight" data-lang="toml"><pre><span></span><code><span class="k">[dependencies]</span>
+<span class="n">threatdeflect-core</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"0.1"</span>
+</code></pre></div>
+<div class="language-rust highlight" data-lang="rust"><pre><span></span><code><span class="k">use</span><span class="w"> </span><span class="n">threatdeflect_core</span><span class="p">::</span><span class="n">SecretAnalyzer</span><span class="p">;</span>
+
+<span class="k">fn</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="nb">Box</span><span class="o">&lt;</span><span class="k">dyn</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">error</span><span class="p">::</span><span class="n">Error</span><span class="o">&gt;&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">rules</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="fm">vec!</span><span class="p">[</span>
+<span class="w">        </span><span class="p">(</span><span class="s">"AWS Key"</span><span class="p">.</span><span class="n">to_string</span><span class="p">(),</span><span class="w"> </span><span class="s">r"AKIA[0-9A-Z]{16}"</span><span class="p">.</span><span class="n">to_string</span><span class="p">()),</span>
+<span class="w">        </span><span class="p">(</span><span class="s">"GitHub Token"</span><span class="p">.</span><span class="n">to_string</span><span class="p">(),</span><span class="w"> </span><span class="s">r"ghp_[a-zA-Z0-9]{36}"</span><span class="p">.</span><span class="n">to_string</span><span class="p">()),</span>
+<span class="w">    </span><span class="p">];</span>
+
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">suspicious</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="fm">vec!</span><span class="p">[</span>
+<span class="w">        </span><span class="p">(</span><span class="s">"Reverse Shell"</span><span class="p">.</span><span class="n">to_string</span><span class="p">(),</span><span class="w"> </span><span class="s">r"bash\s+-i\s+&gt;&amp;\s+/dev/tcp"</span><span class="p">.</span><span class="n">to_string</span><span class="p">()),</span>
+<span class="w">    </span><span class="p">];</span>
+
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">analyzer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SecretAnalyzer</span><span class="p">::</span><span class="n">new</span><span class="p">(</span><span class="n">rules</span><span class="p">,</span><span class="w"> </span><span class="n">suspicious</span><span class="p">)</span><span class="o">?</span><span class="p">;</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">analyzer</span><span class="p">.</span><span class="n">analyze_content</span><span class="p">(</span>
+<span class="w">        </span><span class="s">"aws_key = AKIAIOSFODNN7EXAMPLE1"</span><span class="p">,</span>
+<span class="w">        </span><span class="s">"src/config.py"</span><span class="p">,</span>
+<span class="w">        </span><span class="s">"config.py"</span><span class="p">,</span>
+<span class="w">    </span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="n">finding</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="o">&amp;</span><span class="n">result</span><span class="p">.</span><span class="n">findings</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="fm">println!</span><span class="p">(</span>
+<span class="w">            </span><span class="s">"[{:.0}%] {} in {} ({})"</span><span class="p">,</span>
+<span class="w">            </span><span class="n">finding</span><span class="p">.</span><span class="n">confidence</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">100.0</span><span class="p">,</span>
+<span class="w">            </span><span class="n">finding</span><span class="p">.</span><span class="n">finding_type</span><span class="p">,</span>
+<span class="w">            </span><span class="n">finding</span><span class="p">.</span><span class="n">file</span><span class="p">,</span>
+<span class="w">            </span><span class="n">finding</span><span class="p">.</span><span class="n">file_context</span><span class="p">.</span><span class="n">as_str</span><span class="p">(),</span>
+<span class="w">        </span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="nb">Ok</span><span class="p">(())</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>Full crate documentation: <a href="https://docs.rs/threatdeflect-core" rel="noopener">docs.rs/threatdeflect-core</a></p>
+<hr>
+<h2 id="automatic-fallback">Automatic fallback<a class="anchor" data-pagefind-ignore href="#automatic-fallback" title="Link to this section">#</a></h2>
+<p>The Rust engine is <strong>optional</strong> in the Python context. If the <code>threatdeflect_rs</code> module is not compiled, ThreatDeflect automatically uses the pure Python implementation. All features remain available, only with lower performance on large analyses.</p>
+<hr>
+<h2 id="compiling-for-python">Compiling for Python<a class="anchor" data-pagefind-ignore href="#compiling-for-python" title="Link to this section">#</a></h2>
+<h3 id="requirements">Requirements<a class="anchor" data-pagefind-ignore href="#requirements" title="Link to this section">#</a></h3>
+<ul>
+<li>Rust toolchain (install via <a href="https://rustup.rs" rel="noopener">rustup.rs</a>)</li>
+<li>Maturin (<code>uv tool install maturin</code>)</li>
+<li>Python 3.11+ in a virtual environment</li>
+</ul>
+<h3 id="compilation">Compilation<a class="anchor" data-pagefind-ignore href="#compilation" title="Link to this section">#</a></h3>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code><span class="nb">source</span><span class="w"> </span>.venv/bin/activate
+maturin<span class="w"> </span>develop<span class="w"> </span>--release
+</code></pre></div>
+<p>The <code>maturin develop --release</code> command compiles the Rust module and installs it directly into the active virtual environment.</p>
+<div class="admonition warning">
+<p class="admonition-title">Virtual environment required</p>
+<p><code>maturin develop</code> requires an active virtualenv. It does not work with the system Python.</p>
+</div>
+<h3 id="verifying-the-installation">Verifying the installation<a class="anchor" data-pagefind-ignore href="#verifying-the-installation" title="Link to this section">#</a></h3>
+<div class="language-python highlight" data-lang="python"><pre><span></span><code><span class="n">python</span> <span class="o">-</span><span class="n">c</span> <span class="s2">"import threatdeflect_rs; print('Rust engine available')"</span>
+</code></pre></div>
+<hr>
+<h2 id="architecture">Architecture<a class="anchor" data-pagefind-ignore href="#architecture" title="Link to this section">#</a></h2>
+<div class="language-text highlight" data-lang="text"><pre><span></span><code>threatdeflect-core/          Pure crate (published on crates.io)
+  src/
+    lib.rs                   Public re-exports
+    analyzer.rs              SecretAnalyzer: orchestrates detection
+    confidence.rs            Shannon entropy, scoring, adjustments
+    context.rs               File classification, comments
+    types.rs                 Finding, Ioc, AnalysisResult (with zeroize)
+    error.rs                 AnalyzerError (thiserror)
+
+rust_core/                   PyO3 wrapper (~50 lines)
+  src/
+    lib.rs                   Converts Rust types -&gt; PyDict/PyList
+</code></pre></div>
+<p>The <code>RustAnalyzer</code> class is exposed to Python via PyO3 and provides the main method <code>process_file_content()</code> which receives a file's content and returns all findings (secrets, suspicious commands, IOCs, etc.).</p>
+<hr>
+<h2 id="memory-safety">Memory safety<a class="anchor" data-pagefind-ignore href="#memory-safety" title="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Implementation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Secret cleanup</td>
+<td><code>zeroize</code> on <code>Drop</code> for <code>Finding</code> and <code>Ioc</code></td>
+</tr>
+<tr>
+<td>Safe parsing</td>
+<td><code>serde(deny_unknown_fields)</code> on all types</td>
+</tr>
+<tr>
+<td>Error handling</td>
+<td><code>thiserror</code> with <code>Result</code>, zero <code>.unwrap()</code> at runtime</td>
+</tr>
+<tr>
+<td>Unsafe</td>
+<td>Zero <code>unsafe</code> blocks</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="rust-dependencies">Rust dependencies<a class="anchor" data-pagefind-ignore href="#rust-dependencies" title="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Crate</th>
+<th>Version</th>
+<th>Usage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>regex</code></td>
+<td>1.11</td>
+<td>Pattern compilation and execution</td>
+</tr>
+<tr>
+<td><code>base64</code></td>
+<td>0.22</td>
+<td>Base64 payload decoding</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>2.5</td>
+<td>URL parsing and validation</td>
+</tr>
+<tr>
+<td><code>serde</code></td>
+<td>1.0</td>
+<td>Serialization/deserialization (JSON, YAML, etc.)</td>
+</tr>
+<tr>
+<td><code>thiserror</code></td>
+<td>2</td>
+<td>Typed errors</td>
+</tr>
+<tr>
+<td><code>zeroize</code></td>
+<td>1.8</td>
+<td>Secure sensitive memory cleanup</td>
+</tr>
+<tr>
+<td><code>pyo3</code></td>
+<td>0.28</td>
+<td>Python/Rust bridge (wrapper only)</td>
+</tr>
+</tbody>
+</table></div>
+    </article>
+    <nav class="pager" aria-label="Adjacent pages">
+      <a class="pager__link pager__link--prev" href="/ThreatDeflect/docs/en/rules-engine/" rel="prev"><span class="pager__dir"><svg class="icon icon--arrow-left" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H5m6-6-6 6 6 6"/></svg>Previous</span><span class="pager__title">Rules Engine</span></a>
+      <a class="pager__link pager__link--next" href="/ThreatDeflect/docs/en/contributing/" rel="next"><span class="pager__dir">Next<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span><span class="pager__title">Contributing</span></a>
+    </nav>
+  </main>
+  <aside class="toc" aria-label="On this page">
+    <p class="toc__label">On this page</p>
+    <ul class="toc-list" data-toc>
+<li class="toc-list__l2"><a href="#what-the-rust-engine-accelerates">What the Rust engine accelerates</a></li><li class="toc-list__l2"><a href="#using-as-a-standalone-rust-crate-independent-from-python">Using as a standalone Rust crate (independent from Python)</a></li><li class="toc-list__l2"><a href="#automatic-fallback">Automatic fallback</a></li><li class="toc-list__l2"><a href="#compiling-for-python">Compiling for Python</a></li><li class="toc-list__l3"><a href="#requirements">Requirements</a></li><li class="toc-list__l3"><a href="#compilation">Compilation</a></li><li class="toc-list__l3"><a href="#verifying-the-installation">Verifying the installation</a></li><li class="toc-list__l2"><a href="#architecture">Architecture</a></li><li class="toc-list__l2"><a href="#memory-safety">Memory safety</a></li><li class="toc-list__l2"><a href="#rust-dependencies">Rust dependencies</a></li>    </ul>
+  </aside>
+</div>
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">Project</p>
+        <ul>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect">GitHub</a></li>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect/releases">Releases</a></li>
+          <li><a href="https://crates.io/crates/threatdeflect-core">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Documentation</p>
+        <ul>
+          <li><a href="/ThreatDeflect/docs/en/installation/">Installation</a></li>
+          <li><a href="/ThreatDeflect/docs/en/cli-reference/">CLI Reference</a></li>
+          <li><a href="/ThreatDeflect/docs/en/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">License</p>
+        <ul>
+          <li>GPL-3.0 · <a href="https://github.com/DevGreick">DevGreick</a></li>
+          <li><a href="https://buymeacoffee.com/devgreick">Support the project</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer><dialog class="finder" data-search data-pagefind="/ThreatDeflect/pagefind/pagefind.js" data-base="/ThreatDeflect/" data-hint="Type to search every page." data-loading="Loading the search index." data-empty="Nothing found for" data-error="Search failed to load. Try again." aria-label="Search the documentation">
+  <div class="finder__bar">
+    <svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input class="finder__input" type="search" placeholder="Search the documentation" aria-label="Search the documentation" autocomplete="off" spellcheck="false" aria-controls="finder-results" data-search-input>
+    <button class="finder__close" type="button" data-search-close><kbd>Esc</kbd><span class="sr">Close</span></button>
+  </div>
+  <p class="finder__status" aria-live="polite" data-search-status>Type to search every page.</p>
+  <ol class="finder__results" id="finder-results" data-search-results></ol>
+</dialog></body>
+</html>

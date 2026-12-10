@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rules Engine · ThreatDeflect</title>
+<meta name="description" content="rules.yaml, calibration, and the rule list.">
+<link rel="canonical" href="https://devgreick.github.io/ThreatDeflect/docs/en/rules-engine/">
+<link rel="alternate" hreflang="pt-BR" href="https://devgreick.github.io/ThreatDeflect/docs/rules-engine/">
+<link rel="alternate" hreflang="en" href="https://devgreick.github.io/ThreatDeflect/docs/en/rules-engine/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreatDeflect">
+<meta property="og:title" content="Rules Engine · ThreatDeflect">
+<meta property="og:description" content="rules.yaml, calibration, and the rule list.">
+<meta property="og:url" content="https://devgreick.github.io/ThreatDeflect/docs/en/rules-engine/">
+<meta property="og:image" content="https://devgreick.github.io/ThreatDeflect/assets/logo-256.png?v=52df83a175">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="/ThreatDeflect/assets/favicon-32.png?v=d05788038f" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ThreatDeflect/assets/apple-touch-icon-180.png?v=817318b5b9">
+<link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=orbitron:600,700,800|rajdhani:500,600,700|ibm-plex-sans:400,400i,500,600,700|ibm-plex-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="/ThreatDeflect/assets/site.css?v=f4bc99f5e1">
+<script>(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem("td-theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark";d.classList.add("js")})();</script>
+<script src="/ThreatDeflect/assets/site.js?v=f047d3f45b" defer></script>
+</head>
+<body class="page-doc" data-copy="Copy" data-copied="Copied">
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <div class="masthead__inner">
+    <button class="icon-btn masthead__menu" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle><svg class="icon icon--menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/></svg><span class="sr">Open the index</span></button>
+    <a class="brand" href="/ThreatDeflect/en/"><img class="brand__logo" src="/ThreatDeflect/assets/logo-64.png?v=bf5ef0bb4c" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+<a class="brand__section" href="/ThreatDeflect/docs/en/">Documentation</a>    <nav class="masthead__nav" aria-label="Project">
+      <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest">Download</a>
+      <a href="https://github.com/DevGreick/ThreatDeflect"><svg class="icon icon--github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg><span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog"><svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span class="search-trigger__label">Search</span><kbd>Ctrl K</kbd><span class="sr">Search the documentation</span></button>
+      <div class="langs" role="group" aria-label="Ler em português">
+        <a class="langs__item" href="/ThreatDeflect/docs/rules-engine/" hreflang="pt-BR" lang="pt-BR" title="Português">PT</a>
+        <span class="langs__item" aria-current="true" lang="en" title="English">EN</span>
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between dark and light theme" title="Switch between dark and light theme"><svg class="icon icon--theme" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></button>
+    </div>
+  </div>
+</header><div class="docs">
+  <div class="docs__backdrop" data-nav-backdrop></div>
+  <aside class="sidebar" id="sidebar" aria-label="Documentation" data-sidebar>
+    <div class="sidebar__close"><button class="icon-btn" type="button" data-nav-close><svg class="icon icon--close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="sr">Close</span></button></div>
+    <nav aria-label="Documentation">
+      <p class="sidebar__group">Start</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/"><span class="sidebar__num">01</span><span class="sidebar__title">Home</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/installation/"><span class="sidebar__num">02</span><span class="sidebar__title">Installation</span></a></li>
+      </ul>
+      <p class="sidebar__group">Usage</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/gui-guide/"><span class="sidebar__num">03</span><span class="sidebar__title">GUI Guide</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/cli-reference/"><span class="sidebar__num">04</span><span class="sidebar__title">CLI Reference</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/api-configuration/"><span class="sidebar__num">05</span><span class="sidebar__title">APIs</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/ai-integration/"><span class="sidebar__num">06</span><span class="sidebar__title">Local AI</span></a></li>
+      </ul>
+      <p class="sidebar__group">Internals</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/rules-engine/" aria-current="page"><span class="sidebar__num">07</span><span class="sidebar__title">Rules Engine</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/rust-engine/"><span class="sidebar__num">08</span><span class="sidebar__title">Rust Engine</span></a></li>
+      </ul>
+      <p class="sidebar__group">Project</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/contributing/"><span class="sidebar__num">09</span><span class="sidebar__title">Contributing</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/changelog/"><span class="sidebar__num">10</span><span class="sidebar__title">Changelog</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+  <main class="docs__main" id="main">
+    <article class="prose" data-pagefind-body>
+      <p class="kicker docs__kicker" data-pagefind-ignore>07 · Internals</p>
+      <h1 id="rules-engine">Rules Engine</h1>
+      <details class="toc-inline" data-pagefind-ignore>
+        <summary>On this page</summary>
+        <ul class="toc-list">
+<li class="toc-list__l2"><a href="#rulesyaml-structure">rules.yaml structure</a></li><li class="toc-list__l3"><a href="#1-ignore_patterns">1. ignore_patterns</a></li><li class="toc-list__l3"><a href="#2-file_scan_targets">2. file_scan_targets</a></li><li class="toc-list__l3"><a href="#3-severity_map">3. severity_map</a></li><li class="toc-list__l3"><a href="#4-rules">4. rules</a></li><li class="toc-list__l2"><a href="#detection-rules">Detection Rules</a></li><li class="toc-list__l3"><a href="#credentials-and-tokens-critical">Credentials and Tokens (CRITICAL)</a></li><li class="toc-list__l3"><a href="#webhooks-and-exfiltration-critical">Webhooks and Exfiltration (CRITICAL)</a></li><li class="toc-list__l3"><a href="#context-based-credentials-high">Context-Based Credentials (HIGH)</a></li><li class="toc-list__l3"><a href="#execution-and-backdoors-high">Execution and Backdoors (HIGH)</a></li><li class="toc-list__l3"><a href="#persistence-medium">Persistence (MEDIUM)</a></li><li class="toc-list__l3"><a href="#weak-indicators-low">Weak Indicators (LOW)</a></li><li class="toc-list__l2"><a href="#calibration">Calibration</a></li><li class="toc-list__l3"><a href="#reducing-false-positives">Reducing false positives</a></li><li class="toc-list__l3"><a href="#adding-custom-rules">Adding custom rules</a></li>        </ul>
+      </details>
+      
+<p>ThreatDeflect uses the <code>rules.yaml</code> file to control all detection logic. This file defines what is analyzed, what is ignored, and how each finding is classified.</p>
+<hr>
+<h2 id="rulesyaml-structure">rules.yaml structure<a class="anchor" data-pagefind-ignore href="#rulesyaml-structure" title="Link to this section">#</a></h2>
+<p>The file has 4 main sections:</p>
+<h3 id="1-ignore_patterns">1. <code>ignore_patterns</code><a class="anchor" data-pagefind-ignore href="#1-ignore_patterns" title="Link to this section">#</a></h3>
+<p>Defines directories and files that should not be analyzed.</p>
+<ul>
+<li><strong>directories</strong>: folders such as <code>node_modules/</code>, <code>.venv/</code>, <code>dist/</code>, <code>docs/</code></li>
+<li><strong>files</strong>: lock files, configs without secrets, binaries, media, known libraries</li>
+</ul>
+<h3 id="2-file_scan_targets">2. <code>file_scan_targets</code><a class="anchor" data-pagefind-ignore href="#2-file_scan_targets" title="Link to this section">#</a></h3>
+<p>Defines what the scanner should actively look for.</p>
+<ul>
+<li><strong>interesting_extensions</strong>: extensions that may contain secrets (<code>.py</code>, <code>.js</code>, <code>.yml</code>, <code>.env</code>, <code>.tf</code>, etc.)</li>
+<li><strong>dependency_files</strong>: dependency files (<code>package.json</code>, <code>requirements.txt</code>, <code>Cargo.toml</code>, etc.)</li>
+<li><strong>sensitive_filenames</strong>: files with high probability of containing secrets (<code>.env</code>, <code>credentials.json</code>, <code>id_rsa</code>, etc.)</li>
+</ul>
+<h3 id="3-severity_map">3. <code>severity_map</code><a class="anchor" data-pagefind-ignore href="#3-severity_map" title="Link to this section">#</a></h3>
+<p>Maps each detection rule to a severity level:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>CRITICAL</strong></td>
+<td>Direct credential leak with a validatable format</td>
+</tr>
+<tr>
+<td><strong>HIGH</strong></td>
+<td>Probable credentials or remote execution vectors</td>
+</tr>
+<tr>
+<td><strong>MEDIUM</strong></td>
+<td>Requires context to confirm</td>
+</tr>
+<tr>
+<td><strong>LOW</strong></td>
+<td>Weak indicators, depend on validation</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="4-rules">4. <code>rules</code><a class="anchor" data-pagefind-ignore href="#4-rules" title="Link to this section">#</a></h3>
+<p>List of detection rules, each with an <code>id</code> and a <code>pattern</code> (regex).</p>
+<hr>
+<h2 id="detection-rules">Detection Rules<a class="anchor" data-pagefind-ignore href="#detection-rules" title="Link to this section">#</a></h2>
+<h3 id="credentials-and-tokens-critical">Credentials and Tokens (CRITICAL)<a class="anchor" data-pagefind-ignore href="#credentials-and-tokens-critical" title="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>What it detects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Private Key</td>
+<td>RSA, ECDSA, Ed25519, OpenSSH, DSA, and PGP private keys, including base64-encoded ones and, in local scans, files with any name (<code>.ssh/*.keys</code>, backups)</td>
+</tr>
+<tr>
+<td>AWS Key</td>
+<td>Access Key IDs (prefixes AKIA, ASIA, AGPA, etc.)</td>
+</tr>
+<tr>
+<td>AWS Secret Key</td>
+<td>Secret Access Keys with assignment context</td>
+</tr>
+<tr>
+<td>GitHub Token</td>
+<td>Tokens ghp_, gho_, ghu_, ghs_, ghr_</td>
+</tr>
+<tr>
+<td>GitLab PAT</td>
+<td>Personal Access Tokens glpat-</td>
+</tr>
+<tr>
+<td>Slack Token</td>
+<td>Tokens xoxb-, xoxp-, xoxa-, xoxr-, xoxs-</td>
+</tr>
+<tr>
+<td>Telegram Bot Token</td>
+<td>Bot tokens in numeric:alphanumeric format</td>
+</tr>
+<tr>
+<td>Discord Bot Token</td>
+<td>Tokens with M/N + base64 segments format</td>
+</tr>
+<tr>
+<td>Stripe API Key</td>
+<td>Keys sk_live_</td>
+</tr>
+<tr>
+<td>Stripe Secret Key</td>
+<td>Keys rk_live_</td>
+</tr>
+<tr>
+<td>Google Cloud API Key</td>
+<td>Keys AIza...</td>
+</tr>
+<tr>
+<td>Firebase Server Key</td>
+<td>Keys AAAA... with long payload</td>
+</tr>
+<tr>
+<td>Azure Storage Key</td>
+<td>AccountKey with 86-88 char base64</td>
+</tr>
+<tr>
+<td>DigitalOcean Token</td>
+<td>Tokens dop_v1_</td>
+</tr>
+<tr>
+<td>Supabase Service Key</td>
+<td>Service role keys with JWT</td>
+</tr>
+<tr>
+<td>NPM Auth Token</td>
+<td>Tokens npm_ with context</td>
+</tr>
+<tr>
+<td>PyPI Token</td>
+<td>Tokens pypi-</td>
+</tr>
+<tr>
+<td>Database Connection String</td>
+<td>URIs mongodb://, postgres://, mysql://, redis://, etc. with password</td>
+</tr>
+<tr>
+<td>GCP Service Account Key</td>
+<td>JSON with "type": "service_account"</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="webhooks-and-exfiltration-critical">Webhooks and Exfiltration (CRITICAL)<a class="anchor" data-pagefind-ignore href="#webhooks-and-exfiltration-critical" title="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>What it detects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Discord Webhook</td>
+<td>Discord webhook URLs</td>
+</tr>
+<tr>
+<td>Slack Incoming Webhook</td>
+<td>URLs hooks.slack.com/services/</td>
+</tr>
+<tr>
+<td>Crypto Mining</td>
+<td>Stratum protocols, xmrig miners, known pools</td>
+</tr>
+<tr>
+<td>JNDI Injection</td>
+<td>Payloads ${jndi:ldap://...} (Log4Shell and variants)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="context-based-credentials-high">Context-Based Credentials (HIGH)<a class="anchor" data-pagefind-ignore href="#context-based-credentials-high" title="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>What it detects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Generic API Key</td>
+<td>Random quoted value assigned to names such as <code>key</code>, <code>secret</code>, <code>token</code>, <code>api_key</code>, or <code>client_secret</code>, in code, JSON, and YAML</td>
+</tr>
+<tr>
+<td>Token in URL</td>
+<td>Token or password in a URL parameter (<code>?token=</code>, <code>&amp;auth=</code>, <code>access_token=</code>), including inside comments</td>
+</tr>
+<tr>
+<td>Hardcoded Password</td>
+<td>Literal password assigned to password variables and fields</td>
+</tr>
+<tr>
+<td>Secret in Config File</td>
+<td>Sensitive values in <code>.env</code>, <code>.properties</code>, YAML, and tfvars, and in the <code>data</code> fields of Kubernetes Secrets</td>
+</tr>
+</tbody>
+</table></div>
+<p>Secrets hidden in base64 (including layered encoding), hex, or char code arrays are reported under the secret's own rule, with the value masked.</p>
+<h3 id="execution-and-backdoors-high">Execution and Backdoors (HIGH)<a class="anchor" data-pagefind-ignore href="#execution-and-backdoors-high" title="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>What it detects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Remote Script Execution</td>
+<td>curl/wget piped to bash/sh/python</td>
+</tr>
+<tr>
+<td>Cloud Metadata SSRF</td>
+<td>Access to 169.254.169.254, metadata.google.internal</td>
+</tr>
+<tr>
+<td>Encoded Payload Execution</td>
+<td>Base64 decoded and executed via shell</td>
+</tr>
+<tr>
+<td>Docker Socket Mount</td>
+<td>Mount of /var/run/docker.sock (container escape)</td>
+</tr>
+<tr>
+<td>SSH Key Injection</td>
+<td>Writing to authorized_keys</td>
+</tr>
+<tr>
+<td>NPM Dangerous Hook</td>
+<td>pre/postinstall scripts that download and execute payloads</td>
+</tr>
+<tr>
+<td>PowerShell Encoded</td>
+<td>PowerShell with -EncodedCommand and base64 payload</td>
+</tr>
+<tr>
+<td>Hidden IOC (Base64)</td>
+<td>URLs and IOCs obfuscated in Base64, up to 3 encoding layers</td>
+</tr>
+<tr>
+<td>Sensitive File Access</td>
+<td>Reading /etc/shadow, sudoers, gshadow</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="persistence-medium">Persistence (MEDIUM)<a class="anchor" data-pagefind-ignore href="#persistence-medium" title="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>What it detects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Crontab Injection</td>
+<td>Adding cron entries</td>
+</tr>
+<tr>
+<td>Tunnel Service URL</td>
+<td>ngrok, Cloudflare Tunnel, localtunnel URLs</td>
+</tr>
+<tr>
+<td>Unsafe Deserialization</td>
+<td>pickle.load, yaml.unsafe_load, unserialize</td>
+</tr>
+<tr>
+<td>Suspicious Command</td>
+<td>Reverse shells (mkfifo, /dev/tcp/, nc -e, socat exec)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="weak-indicators-low">Weak Indicators (LOW)<a class="anchor" data-pagefind-ignore href="#weak-indicators-low" title="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>What it detects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>High Entropy String</td>
+<td>Strings with entropy &gt; 4.8 (possible secrets)</td>
+</tr>
+<tr>
+<td>Suspicious JS Keyword</td>
+<td>Suspicious keywords in JavaScript</td>
+</tr>
+<tr>
+<td>Invisible Whitespace</td>
+<td>Invisible Unicode characters used for obfuscation</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="calibration">Calibration<a class="anchor" data-pagefind-ignore href="#calibration" title="Link to this section">#</a></h2>
+<h3 id="reducing-false-positives">Reducing false positives<a class="anchor" data-pagefind-ignore href="#reducing-false-positives" title="Link to this section">#</a></h3>
+<p>If the scanner is generating too much noise in your project:</p>
+<ol>
+<li>Add specific directories to <code>ignore_patterns.directories</code></li>
+<li>Add files to <code>ignore_patterns.files</code></li>
+<li>Adjust rule patterns to require more context</li>
+</ol>
+<h3 id="adding-custom-rules">Adding custom rules<a class="anchor" data-pagefind-ignore href="#adding-custom-rules" title="Link to this section">#</a></h3>
+<p>To add a new rule:</p>
+<div class="language-yaml highlight" data-lang="yaml"><pre><span></span><code><span class="nt">rules</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Minha Regra Custom</span>
+<span class="w">    </span><span class="nt">pattern</span><span class="p">:</span><span class="w"> </span><span class="s">'(?i)(meu_padrao)\s*[:=]\s*["</span><span class="se">''</span><span class="s">][a-zA-Z0-9]{32}["</span><span class="se">''</span><span class="s">]'</span>
+</code></pre></div>
+<p>Then add the severity mapping:</p>
+<div class="language-yaml highlight" data-lang="yaml"><pre><span></span><code><span class="nt">severity_map</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">Minha Regra Custom</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">HIGH</span>
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">Rust Compatibility</p>
+<p>Patterns must be compatible with the Rust <code>regex</code> crate. This means: no lookbehind (<code>(?&lt;!...)</code>), no lookahead (<code>(?!...)</code>). Use word boundaries (<code>\b</code>) as an alternative.</p>
+</div>
+    </article>
+    <nav class="pager" aria-label="Adjacent pages">
+      <a class="pager__link pager__link--prev" href="/ThreatDeflect/docs/en/ai-integration/" rel="prev"><span class="pager__dir"><svg class="icon icon--arrow-left" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H5m6-6-6 6 6 6"/></svg>Previous</span><span class="pager__title">Local AI</span></a>
+      <a class="pager__link pager__link--next" href="/ThreatDeflect/docs/en/rust-engine/" rel="next"><span class="pager__dir">Next<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span><span class="pager__title">Rust Engine</span></a>
+    </nav>
+  </main>
+  <aside class="toc" aria-label="On this page">
+    <p class="toc__label">On this page</p>
+    <ul class="toc-list" data-toc>
+<li class="toc-list__l2"><a href="#rulesyaml-structure">rules.yaml structure</a></li><li class="toc-list__l3"><a href="#1-ignore_patterns">1. ignore_patterns</a></li><li class="toc-list__l3"><a href="#2-file_scan_targets">2. file_scan_targets</a></li><li class="toc-list__l3"><a href="#3-severity_map">3. severity_map</a></li><li class="toc-list__l3"><a href="#4-rules">4. rules</a></li><li class="toc-list__l2"><a href="#detection-rules">Detection Rules</a></li><li class="toc-list__l3"><a href="#credentials-and-tokens-critical">Credentials and Tokens (CRITICAL)</a></li><li class="toc-list__l3"><a href="#webhooks-and-exfiltration-critical">Webhooks and Exfiltration (CRITICAL)</a></li><li class="toc-list__l3"><a href="#context-based-credentials-high">Context-Based Credentials (HIGH)</a></li><li class="toc-list__l3"><a href="#execution-and-backdoors-high">Execution and Backdoors (HIGH)</a></li><li class="toc-list__l3"><a href="#persistence-medium">Persistence (MEDIUM)</a></li><li class="toc-list__l3"><a href="#weak-indicators-low">Weak Indicators (LOW)</a></li><li class="toc-list__l2"><a href="#calibration">Calibration</a></li><li class="toc-list__l3"><a href="#reducing-false-positives">Reducing false positives</a></li><li class="toc-list__l3"><a href="#adding-custom-rules">Adding custom rules</a></li>    </ul>
+  </aside>
+</div>
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">Project</p>
+        <ul>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect">GitHub</a></li>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect/releases">Releases</a></li>
+          <li><a href="https://crates.io/crates/threatdeflect-core">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Documentation</p>
+        <ul>
+          <li><a href="/ThreatDeflect/docs/en/installation/">Installation</a></li>
+          <li><a href="/ThreatDeflect/docs/en/cli-reference/">CLI Reference</a></li>
+          <li><a href="/ThreatDeflect/docs/en/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">License</p>
+        <ul>
+          <li>GPL-3.0 · <a href="https://github.com/DevGreick">DevGreick</a></li>
+          <li><a href="https://buymeacoffee.com/devgreick">Support the project</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer><dialog class="finder" data-search data-pagefind="/ThreatDeflect/pagefind/pagefind.js" data-base="/ThreatDeflect/" data-hint="Type to search every page." data-loading="Loading the search index." data-empty="Nothing found for" data-error="Search failed to load. Try again." aria-label="Search the documentation">
+  <div class="finder__bar">
+    <svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input class="finder__input" type="search" placeholder="Search the documentation" aria-label="Search the documentation" autocomplete="off" spellcheck="false" aria-controls="finder-results" data-search-input>
+    <button class="finder__close" type="button" data-search-close><kbd>Esc</kbd><span class="sr">Close</span></button>
+  </div>
+  <p class="finder__status" aria-live="polite" data-search-status>Type to search every page.</p>
+  <ol class="finder__results" id="finder-results" data-search-results></ol>
+</dialog></body>
+</html>

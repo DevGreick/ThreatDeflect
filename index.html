@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThreatDeflect · Varredura de segredos e análise de ameaças</title>
+<meta name="description" content="Varre repositórios, pastas, IPs, URLs e arquivos. Cada achado sai com uma nota de confiança, para o relatório trazer vazamento de verdade, não ruído.">
+<link rel="canonical" href="https://devgreick.github.io/ThreatDeflect/">
+<link rel="alternate" hreflang="pt-BR" href="https://devgreick.github.io/ThreatDeflect/">
+<link rel="alternate" hreflang="en" href="https://devgreick.github.io/ThreatDeflect/en/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreatDeflect">
+<meta property="og:title" content="ThreatDeflect · Varredura de segredos e análise de ameaças">
+<meta property="og:description" content="Varre repositórios, pastas, IPs, URLs e arquivos. Cada achado sai com uma nota de confiança, para o relatório trazer vazamento de verdade, não ruído.">
+<meta property="og:url" content="https://devgreick.github.io/ThreatDeflect/">
+<meta property="og:image" content="https://devgreick.github.io/ThreatDeflect/assets/logo-256.png?v=52df83a175">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="/ThreatDeflect/assets/favicon-32.png?v=d05788038f" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ThreatDeflect/assets/apple-touch-icon-180.png?v=817318b5b9">
+<link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=orbitron:600,700,800|rajdhani:500,600,700|ibm-plex-sans:400,400i,500,600,700|ibm-plex-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="/ThreatDeflect/assets/site.css?v=f4bc99f5e1">
+<script>(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem("td-theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark";d.classList.add("js")})();</script>
+<script src="/ThreatDeflect/assets/site.js?v=f047d3f45b" defer></script>
+</head>
+<body class="page-landing" data-copy="Copiar" data-copied="Copiado">
+<a class="skip" href="#main">Pular para o conteúdo</a>
+<header class="masthead">
+  <div class="masthead__inner">
+    <a class="brand" href="/ThreatDeflect/"><img class="brand__logo" src="/ThreatDeflect/assets/logo-64.png?v=bf5ef0bb4c" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+    <nav class="masthead__nav" aria-label="Projeto">
+<a href="/ThreatDeflect/docs/">Documentação</a>      <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest">Baixar</a>
+      <a href="https://github.com/DevGreick/ThreatDeflect"><svg class="icon icon--github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg><span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      <div class="langs" role="group" aria-label="Read in English">
+        <span class="langs__item" aria-current="true" lang="pt-BR" title="Português">PT</span>
+        <a class="langs__item" href="/ThreatDeflect/en/" hreflang="en" lang="en" title="English">EN</a>
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Alternar entre tema escuro e claro" title="Alternar entre tema escuro e claro"><svg class="icon icon--theme" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></button>
+    </div>
+  </div>
+</header><main id="main">
+  <section class="hero">
+    <div class="wrap hero__grid">
+      <div class="hero__copy">
+        <p class="kicker">Segredos · IOCs · Supply chain</p>
+        <h1 class="hero__title"><span class="w" style="--i: 0">Ache</span> <span class="w" style="--i: 1">o</span> <span class="w" style="--i: 2">segredo</span> <span class="w w--mark" style="--i: 3">vazado</span> <span class="w" style="--i: 4">antes</span> <span class="w" style="--i: 5">de</span> <span class="w" style="--i: 6">quem</span> <span class="w" style="--i: 7">não</span> <span class="w" style="--i: 8">devia.</span></h1>
+        <p class="hero__lede">O ThreatDeflect varre repositórios, pastas, IPs, URLs e arquivos. Cada achado sai com uma nota de confiança de 0 a 1: vazamento de verdade vai para o relatório, ruído fica de fora.</p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="https://github.com/DevGreick/ThreatDeflect/releases/latest"><svg class="icon icon--download" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5v11m-4.5-4.5 4.5 4.5 4.5-4.5M4.5 19.5h15"/></svg>Baixar</a>
+          <a class="btn btn--ghost" href="/ThreatDeflect/docs/">Ler a documentação<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></a>
+        </div>
+        <div class="hero__install">
+          <p class="cmd-label">Ou instale com uv</p>
+          <div class="cmd">
+  <code class="cmd__code">uv tool install git+https://github.com/DevGreick/ThreatDeflect</code>
+  <button class="cmd__copy" type="button" data-copy-text="uv tool install git+https://github.com/DevGreick/ThreatDeflect" aria-label="Copiar" title="Copiar"><svg class="icon icon--copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="12" height="12" rx="1.5"/><path d="M15.5 8.5V5A1.5 1.5 0 0 0 14 3.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h3.5"/></svg><svg class="icon icon--check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 12.5 5 5 10-11"/></svg></button>
+</div>
+        </div>
+      </div>
+      <figure class="scan" data-scan data-paranoid="false" data-start=".5" data-duration="3">
+        <div class="radar" aria-hidden="true">
+          <span class="radar__sweep"></span>
+          <span class="radar__blip radar__blip--report" style="--t: .07; --r: .9" data-line="4"></span>
+          <span class="radar__blip radar__blip--discard" style="--t: .5; --r: .97" data-line="5"></span>
+          <span class="radar__blip radar__blip--review" style="--t: .93; --r: .96" data-line="6"></span>
+        </div>
+        <div class="slip">
+          <div class="slip__head"><span class="slip__file"><svg class="icon icon--file" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 2.5h8l4.5 4.5v14.5H6Z"/><path d="M14 2.5V7h4.5"/></svg>deploy/settings.py</span><span class="slip__lang">python</span></div>
+          <ol class="slip__code">
+            <li style="--at: .5s"><code><span class="tk-k">import</span> os</code></li>
+            <li style="--at: .9s"><code> </code></li>
+            <li style="--at: 1.3s"><code>DEBUG <span class="tk-o">=</span> <span class="tk-c">False</span></code></li>
+            <li class="hit hit--report" style="--at: 1.7s"><code>AWS_ACCESS_KEY_ID <span class="tk-o">=</span> <span class="tk-s">"AKIA<span class="redact">Z7Q3MRT2XK4P</span>9BNE"</span></code><span class="verdict"><span class="stamp stamp--report"><b>0,93</b>Achado</span><span class="reason">formato válido · entropia alta</span></span></li>
+            <li class="hit hit--discard" style="--at: 2.1s"><code>EXAMPLE_KEY <span class="tk-o">=</span> <span class="tk-s">"AKIAIOSFODNN7<span>EXAMPLE</span>"</span></code><span class="verdict"><span class="stamp stamp--discard"><b>0,06</b>Descartado</span><span class="reason">placeholder</span></span></li>
+            <li class="hit hit--review" style="--at: 2.5s"><code>SMTP_PASSWORD <span class="tk-o">=</span> <span class="tk-s">"Tr<span class="redact">0ub4dor&amp;</span>3"</span></code><span class="verdict"><span class="stamp stamp--review"><b>0,41</b><span class="stamp__normal">Revisão</span><span class="stamp__paranoid">Achado</span></span><span class="reason">nome sugestivo · entropia média</span></span></li>
+            <li class="hit hit--ok" style="--at: 2.9s"><code>GITHUB_TOKEN <span class="tk-o">=</span> os.environ[<span class="tk-s">"GITHUB_TOKEN"</span>]</code><span class="verdict"><span class="reason reason--ok">lido do ambiente</span></span></li>
+          </ol>
+        </div>
+        <div class="gauge" aria-hidden="true">
+          <div class="gauge__track">
+            <span class="gauge__zone gauge__zone--discard"></span>
+            <span class="gauge__zone gauge__zone--review"></span>
+            <span class="gauge__zone gauge__zone--report"></span>
+            <span class="gauge__pin gauge__pin--report" style="--v: .93; --at: 1.7s" data-line="4">L4</span>
+            <span class="gauge__pin gauge__pin--discard" style="--v: .06; --at: 2.1s" data-line="5">L5</span>
+            <span class="gauge__pin gauge__pin--review" style="--v: .41; --at: 2.5s" data-line="6">L6</span>
+          </div>
+          <div class="gauge__scale"><span style="--v: 0">0</span><span style="--v: .3">0,30</span><span style="--v: .6">0,60</span><span style="--v: 1">1</span></div>
+        </div>
+        <div class="scan__foot">
+          <label class="toggle"><input type="checkbox" data-paranoid-toggle><span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span><span class="toggle__text">Modo paranoico</span></label>
+          <dl class="tally" aria-live="polite">
+            <div class="tally__item tally__item--report"><dt>Achados</dt><dd data-count-report>1</dd></div>
+            <div class="tally__item tally__item--review"><dt>Em revisão</dt><dd data-count-review>1</dd></div>
+            <div class="tally__item tally__item--discard"><dt>Descartados</dt><dd>1</dd></div>
+          </dl>
+        </div>
+        <figcaption class="scan__meta"><button class="replay" type="button" data-scan-replay><svg class="icon icon--replay" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4.5H9"/></svg><span>Repetir varredura</span></button><span class="scan__caption">Simulação · notas ilustrativas</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section score" aria-labelledby="s1-title">
+    <div class="wrap">
+      <header class="section__head section__head--split">
+        <p class="kicker" data-reveal>01 · A nota</p>
+        <h2 class="section__title" id="s1-title" data-reveal>Scanner que acusa tudo vira scanner ignorado.</h2>
+        <p class="section__lede" data-reveal style="--i: 1">Antes de acusar, o ThreatDeflect pesa o contexto de cada ocorrência e dá uma nota. É a nota que decide o destino do achado.</p>
+      </header>
+      <div class="scale" data-reveal>
+        <div class="scale__zone scale__zone--discard">
+          <p class="scale__range">Abaixo de 0,30</p>
+          <p class="stamp stamp--discard stamp--static">Descartado</p>
+          <p class="scale__text">Fica de fora.</p>
+        </div>
+        <div class="scale__zone scale__zone--review">
+          <p class="scale__range">De 0,30 a 0,60</p>
+          <p class="stamp stamp--review stamp--static">Revisão</p>
+          <p class="scale__text">Fica numa aba separada do relatório e no contador da GUI.</p>
+        </div>
+        <div class="scale__zone scale__zone--report">
+          <p class="scale__range">0,60 ou mais</p>
+          <p class="stamp stamp--report stamp--static">Achado</p>
+          <p class="scale__text">Entra no relatório, no SARIF e no <code>--fail-on</code>.</p>
+        </div>
+      </div>
+      <div class="score__grid">
+        <div class="signals" data-reveal>
+          <h3 class="signals__title">O que pesa na nota</h3>
+          <ol class="signals__list">
+<li><span class="signals__n">01</span><span>Formato do segredo validado</span></li><li><span class="signals__n">02</span><span>Entropia do valor</span></li><li><span class="signals__n">03</span><span>Nome da variável</span></li><li><span class="signals__n">04</span><span>Valor com cara de placeholder</span></li><li><span class="signals__n">05</span><span>Arquivo de teste ou de exemplo</span></li>          </ol>
+        </div>
+        <aside class="memo" data-reveal style="--i: 1">
+          <p class="stamp stamp--report stamp--static memo__stamp">Modo paranoico</p>
+          <p class="memo__text">Trata a faixa de revisão como achado. A cobertura sobe e o falso positivo também: use em auditoria pontual, como suspeita de vazamento ou repositório antigo, e deixe desligado no CI do dia a dia.</p>
+          <code class="memo__cmd">threatdeflect repo . --paranoid</code>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section class="section fronts" aria-labelledby="s2-title">
+    <div class="wrap">
+      <header class="section__head">
+        <p class="kicker" data-reveal>02 · Frentes</p>
+        <h2 class="section__title" id="s2-title" data-reveal>Três frentes, um relatório.</h2>
+      </header>
+      <ul class="tags">
+        <li class="tag" data-reveal style="--i: 0">
+          <div class="tag__card">
+            <p class="tag__id">Módulo 01</p>
+            <h3 class="tag__title">Repositórios</h3>
+            <p class="tag__summary">GitHub, GitLab e pastas locais.</p>
+            <ul class="tag__points">
+<li>61 regras: segredos, backdoors, reverse shells, crypto miners, SSRF</li><li>Dependências maliciosas e IOCs escondidos no código</li><li><code>.threatdeflectignore</code> para pular o que não interessa</li>            </ul>
+          </div>
+        </li>
+        <li class="tag" data-reveal style="--i: 1">
+          <div class="tag__card">
+            <p class="tag__id">Módulo 02</p>
+            <h3 class="tag__title">IOCs</h3>
+            <p class="tag__summary">IPs e URLs em lote.</p>
+            <ul class="tag__points">
+<li>VirusTotal, AbuseIPDB, Shodan e URLHaus</li><li>O veredito de cada fonte no mesmo relatório</li><li>Resumo executivo com IA local, via Ollama</li>            </ul>
+          </div>
+        </li>
+        <li class="tag" data-reveal style="--i: 2">
+          <div class="tag__card">
+            <p class="tag__id">Módulo 03</p>
+            <h3 class="tag__title">Arquivos</h3>
+            <p class="tag__summary">Reputação por hash SHA256.</p>
+            <ul class="tag__points">
+<li>Consulta no VirusTotal e no MalwareBazaar</li><li>O arquivo nunca sai da sua máquina, só o hash</li><li>Funciona na GUI e na CLI</li>            </ul>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section band" aria-labelledby="s3-title">
+    <div class="wrap band__grid">
+      <div>
+        <p class="kicker" data-reveal>03 · Pipeline</p>
+        <h2 class="section__title" id="s3-title" data-reveal>Barra o merge antes do vazamento.</h2>
+        <ol class="points">
+<li data-reveal style="--i: 0"><span class="points__n">3.1</span><span><code>--fail-on high</code> encerra com código 2 e barra o pipeline.</span></li><li data-reveal style="--i: 1"><span class="points__n">3.2</span><span><code>--sarif</code> gera o arquivo que o GitHub Code Scanning lê.</span></li><li data-reveal style="--i: 2"><span class="points__n">3.3</span><span>Relatórios em Excel e PDF, com a aba de revisão separada.</span></li><li data-reveal style="--i: 3"><span class="points__n">3.4</span><span>Chaves de API no keyring do sistema, nunca em arquivo.</span></li>        </ol>
+      </div>
+      <div class="slip slip--code" data-reveal>
+        <div class="slip__head"><span class="slip__file"><svg class="icon icon--file" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 2.5h8l4.5 4.5v14.5H6Z"/><path d="M14 2.5V7h4.5"/></svg>.github/workflows/threatdeflect.yml</span><span class="slip__lang">yaml</span></div>
+        <div class="language-yaml highlight" data-lang="yaml"><pre><span></span><code><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ThreatDeflect</span>
+<span class="nt">on</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">push</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">pull_request</span><span class="p p-Indicator">]</span>
+<span class="nt">permissions</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">contents</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">read</span>
+<span class="w">  </span><span class="nt">security-events</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">write</span>
+<span class="nt">jobs</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">scan</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pipx install git+https://github.com/DevGreick/ThreatDeflect</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">threatdeflect repo . --fail-on high --sarif threatdeflect.sarif</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">github/codeql-action/upload-sarif@v4</span>
+<span class="w">        </span><span class="nt">if</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always()</span>
+<span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">sarif_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">threatdeflect.sarif</span>
+</code></pre></div>
+
+      </div>
+    </div>
+  </section>
+
+  <section class="section install" aria-labelledby="s4-title">
+    <div class="wrap">
+      <header class="section__head">
+        <p class="kicker" data-reveal>04 · Instalação</p>
+        <h2 class="section__title" id="s4-title" data-reveal>Escolha como rodar.</h2>
+      </header>
+      <ol class="options">
+        <li class="option" data-reveal style="--i: 0">
+          <p class="option__n" aria-hidden="true">01</p>
+          <h3 class="option__title">Executável</h3>
+          <p class="option__text">Windows, macOS e Linux. Sem Python.</p>
+          <a class="btn btn--primary" href="https://github.com/DevGreick/ThreatDeflect/releases/latest"><svg class="icon icon--download" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5v11m-4.5-4.5 4.5 4.5 4.5-4.5M4.5 19.5h15"/></svg>Baixar a versão mais recente</a>
+        </li>
+        <li class="option" data-reveal style="--i: 1">
+          <p class="option__n" aria-hidden="true">02</p>
+          <h3 class="option__title">uv</h3>
+          <p class="option__text">Python 3.11+ e Rust, que compila o engine na instalação.</p>
+          <div class="cmd">
+  <code class="cmd__code">uv tool install git+https://github.com/DevGreick/ThreatDeflect</code>
+  <button class="cmd__copy" type="button" data-copy-text="uv tool install git+https://github.com/DevGreick/ThreatDeflect" aria-label="Copiar" title="Copiar"><svg class="icon icon--copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="12" height="12" rx="1.5"/><path d="M15.5 8.5V5A1.5 1.5 0 0 0 14 3.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h3.5"/></svg><svg class="icon icon--check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 12.5 5 5 10-11"/></svg></button>
+</div>
+        </li>
+        <li class="option" data-reveal style="--i: 2">
+          <p class="option__n" aria-hidden="true">03</p>
+          <h3 class="option__title">Código-fonte</h3>
+          <p class="option__text">Para contribuir ou auditar o código.</p>
+          <a class="btn btn--ghost" href="/ThreatDeflect/docs/installation/">Ver o passo a passo<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></a>
+        </li>
+      </ol>
+      <p class="install__note" data-reveal><span>Vai desinstalar? Rode <code>threatdeflect config reset</code> antes, para apagar chaves e dados locais.</span><a href="/ThreatDeflect/docs/installation/#desinstalacao">Passo a passo da desinstalação</a></p>
+    </div>
+  </section>
+</main>
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">Projeto</p>
+        <ul>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect">GitHub</a></li>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect/releases">Releases</a></li>
+          <li><a href="https://crates.io/crates/threatdeflect-core">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Documentação</p>
+        <ul>
+          <li><a href="/ThreatDeflect/docs/installation/">Instalação</a></li>
+          <li><a href="/ThreatDeflect/docs/cli-reference/">Referência da CLI</a></li>
+          <li><a href="/ThreatDeflect/docs/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Licença</p>
+        <ul>
+          <li>GPL-3.0 · <a href="https://github.com/DevGreick">DevGreick</a></li>
+          <li><a href="https://buymeacoffee.com/devgreick">Apoie o projeto</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer></body>
+</html>

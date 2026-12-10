@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation · ThreatDeflect</title>
+<meta name="description" content="Executables, direct install, source code, and uninstall.">
+<link rel="canonical" href="https://devgreick.github.io/ThreatDeflect/docs/en/installation/">
+<link rel="alternate" hreflang="pt-BR" href="https://devgreick.github.io/ThreatDeflect/docs/installation/">
+<link rel="alternate" hreflang="en" href="https://devgreick.github.io/ThreatDeflect/docs/en/installation/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreatDeflect">
+<meta property="og:title" content="Installation · ThreatDeflect">
+<meta property="og:description" content="Executables, direct install, source code, and uninstall.">
+<meta property="og:url" content="https://devgreick.github.io/ThreatDeflect/docs/en/installation/">
+<meta property="og:image" content="https://devgreick.github.io/ThreatDeflect/assets/logo-256.png?v=52df83a175">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="/ThreatDeflect/assets/favicon-32.png?v=d05788038f" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ThreatDeflect/assets/apple-touch-icon-180.png?v=817318b5b9">
+<link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=orbitron:600,700,800|rajdhani:500,600,700|ibm-plex-sans:400,400i,500,600,700|ibm-plex-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="/ThreatDeflect/assets/site.css?v=f4bc99f5e1">
+<script>(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem("td-theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark";d.classList.add("js")})();</script>
+<script src="/ThreatDeflect/assets/site.js?v=f047d3f45b" defer></script>
+</head>
+<body class="page-doc" data-copy="Copy" data-copied="Copied">
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <div class="masthead__inner">
+    <button class="icon-btn masthead__menu" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle><svg class="icon icon--menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/></svg><span class="sr">Open the index</span></button>
+    <a class="brand" href="/ThreatDeflect/en/"><img class="brand__logo" src="/ThreatDeflect/assets/logo-64.png?v=bf5ef0bb4c" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+<a class="brand__section" href="/ThreatDeflect/docs/en/">Documentation</a>    <nav class="masthead__nav" aria-label="Project">
+      <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest">Download</a>
+      <a href="https://github.com/DevGreick/ThreatDeflect"><svg class="icon icon--github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg><span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog"><svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span class="search-trigger__label">Search</span><kbd>Ctrl K</kbd><span class="sr">Search the documentation</span></button>
+      <div class="langs" role="group" aria-label="Ler em português">
+        <a class="langs__item" href="/ThreatDeflect/docs/installation/" hreflang="pt-BR" lang="pt-BR" title="Português">PT</a>
+        <span class="langs__item" aria-current="true" lang="en" title="English">EN</span>
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between dark and light theme" title="Switch between dark and light theme"><svg class="icon icon--theme" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></button>
+    </div>
+  </div>
+</header><div class="docs">
+  <div class="docs__backdrop" data-nav-backdrop></div>
+  <aside class="sidebar" id="sidebar" aria-label="Documentation" data-sidebar>
+    <div class="sidebar__close"><button class="icon-btn" type="button" data-nav-close><svg class="icon icon--close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="sr">Close</span></button></div>
+    <nav aria-label="Documentation">
+      <p class="sidebar__group">Start</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/"><span class="sidebar__num">01</span><span class="sidebar__title">Home</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/installation/" aria-current="page"><span class="sidebar__num">02</span><span class="sidebar__title">Installation</span></a></li>
+      </ul>
+      <p class="sidebar__group">Usage</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/gui-guide/"><span class="sidebar__num">03</span><span class="sidebar__title">GUI Guide</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/cli-reference/"><span class="sidebar__num">04</span><span class="sidebar__title">CLI Reference</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/api-configuration/"><span class="sidebar__num">05</span><span class="sidebar__title">APIs</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/ai-integration/"><span class="sidebar__num">06</span><span class="sidebar__title">Local AI</span></a></li>
+      </ul>
+      <p class="sidebar__group">Internals</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/rules-engine/"><span class="sidebar__num">07</span><span class="sidebar__title">Rules Engine</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/rust-engine/"><span class="sidebar__num">08</span><span class="sidebar__title">Rust Engine</span></a></li>
+      </ul>
+      <p class="sidebar__group">Project</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/en/contributing/"><span class="sidebar__num">09</span><span class="sidebar__title">Contributing</span></a></li>
+        <li><a href="/ThreatDeflect/docs/en/changelog/"><span class="sidebar__num">10</span><span class="sidebar__title">Changelog</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+  <main class="docs__main" id="main">
+    <article class="prose" data-pagefind-body>
+      <p class="kicker docs__kicker" data-pagefind-ignore>02 · Start</p>
+      <h1 id="installation">Installation</h1>
+      <details class="toc-inline" data-pagefind-ignore>
+        <summary>On this page</summary>
+        <ul class="toc-list">
+<li class="toc-list__l2"><a href="#executables-recommended">Executables (recommended)</a></li><li class="toc-list__l3"><a href="#windows">Windows</a></li><li class="toc-list__l3"><a href="#linux">Linux</a></li><li class="toc-list__l3"><a href="#macos">macOS</a></li><li class="toc-list__l2"><a href="#direct-install-from-github">Direct Install from GitHub</a></li><li class="toc-list__l2"><a href="#source-code">Source Code</a></li><li class="toc-list__l3"><a href="#requirements">Requirements</a></li><li class="toc-list__l3"><a href="#with-uv-recommended">With uv (recommended)</a></li><li class="toc-list__l3"><a href="#with-pip">With pip</a></li><li class="toc-list__l2"><a href="#first-use">First Use</a></li><li class="toc-list__l2"><a href="#uninstall">Uninstall</a></li>        </ul>
+      </details>
+      
+<h2 id="executables-recommended">Executables (recommended)<a class="anchor" data-pagefind-ignore href="#executables-recommended" title="Link to this section">#</a></h2>
+<p>Download the executable for your system from the <a href="https://github.com/DevGreick/ThreatDeflect/releases" rel="noopener">Releases</a> page. No Python installation required.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>System</th>
+<th>File</th>
+<th>How to run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td><code>ThreatDeflect-GUI-Windows.exe</code></td>
+<td>Double-click</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td><code>ThreatDeflect-CLI-Linux</code></td>
+<td><code>chmod +x</code> and run</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>ThreatDeflect-CLI-macOS</code></td>
+<td>See the instructions below</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="windows">Windows<a class="anchor" data-pagefind-ignore href="#windows" title="Link to this section">#</a></h3>
+<p><strong>GUI:</strong> download the <code>.exe</code> and double-click it.</p>
+<p>The first time, Windows may show the <strong>Windows protected your PC</strong> warning, because the executable is not digitally signed. If the file came from the project's Releases page, click <strong>More info</strong> and then <strong>Run anyway</strong>.</p>
+<p><strong>CLI:</strong> to use it in the terminal (CMD or PowerShell):</p>
+<ol>
+<li>Create a folder, for example <code>C:\Tools\</code></li>
+<li>Move <code>ThreatDeflect-CLI-Windows.exe</code> into that folder</li>
+<li>Add the folder to the system PATH:<ul>
+<li>Open <strong>Settings &gt; System &gt; About &gt; Advanced system settings</strong></li>
+<li>Click <strong>Environment Variables</strong></li>
+<li>Under <strong>System variables</strong>, select <code>Path</code> and click <strong>Edit</strong></li>
+<li>Click <strong>New</strong> and add <code>C:\Tools\</code></li>
+<li>Click <strong>OK</strong> on every window</li>
+</ul>
+</li>
+<li>Open a new terminal and test it:</li>
+</ol>
+<div class="language-powershell highlight" data-lang="powershell"><pre><span></span><code><span class="n">ThreatDeflect-CLI-Windows</span><span class="p">.</span><span class="n">exe</span> <span class="p">-</span><span class="n">-help</span>
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">Quick alternative</p>
+<p>If you don't want to change the PATH, go to the executable's folder and run it directly:
+<div class="language-powershell highlight" data-lang="powershell"><pre><span></span><code><span class="nb">cd </span><span class="n">C</span><span class="p">:\</span><span class="n">Users</span><span class="p">\</span><span class="n">YourUser</span><span class="p">\</span><span class="n">Downloads</span>
+<span class="p">.\</span><span class="n">ThreatDeflect-CLI-Windows</span><span class="p">.</span><span class="n">exe</span> <span class="p">-</span><span class="n">-help</span>
+</code></pre></div></p>
+</div>
+<h3 id="linux">Linux<a class="anchor" data-pagefind-ignore href="#linux" title="Link to this section">#</a></h3>
+<p><strong>GUI:</strong> download, make it executable, and run:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>chmod<span class="w"> </span>+x<span class="w"> </span>ThreatDeflect-GUI-Linux
+./ThreatDeflect-GUI-Linux
+</code></pre></div>
+<p><strong>CLI:</strong> to use it from anywhere in the terminal:</p>
+<ol>
+<li>Move the executable to a folder in your PATH:</li>
+</ol>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>sudo<span class="w"> </span>mv<span class="w"> </span>ThreatDeflect-CLI-Linux<span class="w"> </span>/usr/local/bin/threatdeflect
+sudo<span class="w"> </span>chmod<span class="w"> </span>+x<span class="w"> </span>/usr/local/bin/threatdeflect
+</code></pre></div>
+<ol>
+<li>Test it:</li>
+</ol>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>--help
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">Without sudo</p>
+<p>To install it for your user only:
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>mkdir<span class="w"> </span>-p<span class="w"> </span>~/.local/bin
+mv<span class="w"> </span>ThreatDeflect-CLI-Linux<span class="w"> </span>~/.local/bin/threatdeflect
+chmod<span class="w"> </span>+x<span class="w"> </span>~/.local/bin/threatdeflect
+</code></pre></div>
+Make sure <code>~/.local/bin</code> is in your PATH. If it isn't, add <code>export PATH="$HOME/.local/bin:$PATH"</code> to your <code>.bashrc</code> or <code>.zshrc</code>.</p>
+</div>
+<h3 id="macos">macOS<a class="anchor" data-pagefind-ignore href="#macos" title="Link to this section">#</a></h3>
+<p>macOS blocks binaries downloaded from the internet. First, remove the block:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>chmod<span class="w"> </span>+x<span class="w"> </span>ThreatDeflect-GUI-macOS<span class="w"> </span>ThreatDeflect-CLI-macOS
+xattr<span class="w"> </span>-cr<span class="w"> </span>ThreatDeflect-GUI-macOS<span class="w"> </span>ThreatDeflect-CLI-macOS
+</code></pre></div>
+<p><strong>GUI:</strong> run it from the terminal:</p>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>./ThreatDeflect-GUI-macOS
+</code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">Finder</p>
+<p>Finder does not run binaries without the <code>.app</code> extension. Always use the terminal.</p>
+</div>
+<p><strong>CLI:</strong> to use it from anywhere in the terminal:</p>
+<ol>
+<li>Move the executable to a folder in your PATH:</li>
+</ol>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>sudo<span class="w"> </span>mv<span class="w"> </span>ThreatDeflect-CLI-macOS<span class="w"> </span>/usr/local/bin/threatdeflect
+sudo<span class="w"> </span>chmod<span class="w"> </span>+x<span class="w"> </span>/usr/local/bin/threatdeflect
+</code></pre></div>
+<ol>
+<li>Test it:</li>
+</ol>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>--help
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">Without sudo</p>
+<p><div class="language-bash highlight" data-lang="bash"><pre><span></span><code>mkdir<span class="w"> </span>-p<span class="w"> </span>~/.local/bin
+mv<span class="w"> </span>ThreatDeflect-CLI-macOS<span class="w"> </span>~/.local/bin/threatdeflect
+chmod<span class="w"> </span>+x<span class="w"> </span>~/.local/bin/threatdeflect
+</code></pre></div>
+If needed, add <code>export PATH="$HOME/.local/bin:$PATH"</code> to your <code>.zshrc</code>.</p>
+</div>
+<hr>
+<h2 id="direct-install-from-github">Direct Install from GitHub<a class="anchor" data-pagefind-ignore href="#direct-install-from-github" title="Link to this section">#</a></h2>
+<p>Installs the CLI and the GUI as an isolated tool, without cloning the repository. The Rust engine is compiled during installation, so you need <a href="https://rustup.rs" rel="noopener">Rust</a> installed.</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">uv</label><label for="__tabbed_1_2">pipx</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>uv<span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span>git+https://github.com/DevGreick/ThreatDeflect
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>pipx<span class="w"> </span>install<span class="w"> </span>git+https://github.com/DevGreick/ThreatDeflect
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>After that, <code>threatdeflect</code> and <code>threatdeflect-gui</code> are available in the terminal.</p>
+<hr>
+<h2 id="source-code">Source Code<a class="anchor" data-pagefind-ignore href="#source-code" title="Link to this section">#</a></h2>
+<h3 id="requirements">Requirements<a class="anchor" data-pagefind-ignore href="#requirements" title="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Requirements</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Executable (Release)</strong></td>
+<td>None</td>
+</tr>
+<tr>
+<td><strong>Source code or direct install</strong></td>
+<td>Python 3.11+, Git, and the Rust toolchain</td>
+</tr>
+<tr>
+<td><strong>Local AI (optional)</strong></td>
+<td>Ollama installed and running</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="with-uv-recommended">With <code>uv</code> (recommended)<a class="anchor" data-pagefind-ignore href="#with-uv-recommended" title="Link to this section">#</a></h3>
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/DevGreick/ThreatDeflect.git
+<span class="nb">cd</span><span class="w"> </span>ThreatDeflect
+uv<span class="w"> </span>sync
+uv<span class="w"> </span>run<span class="w"> </span>threatdeflect<span class="w"> </span>--help
+uv<span class="w"> </span>run<span class="w"> </span>threatdeflect-gui
+</code></pre></div>
+<h3 id="with-pip">With <code>pip</code><a class="anchor" data-pagefind-ignore href="#with-pip" title="Link to this section">#</a></h3>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked id="__tabbed_2_1" name="__tabbed_2" type="radio"><input id="__tabbed_2_2" name="__tabbed_2" type="radio"><div class="tabbed-labels"><label for="__tabbed_2_1">Linux / macOS</label><label for="__tabbed_2_2">Windows (PowerShell)</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/DevGreick/ThreatDeflect.git
+<span class="nb">cd</span><span class="w"> </span>ThreatDeflect
+python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>.venv
+<span class="nb">source</span><span class="w"> </span>.venv/bin/activate
+pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt
+pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span>.
+threatdeflect<span class="w"> </span>--help
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-powershell highlight" data-lang="powershell"><pre><span></span><code><span class="n">git</span> <span class="n">clone</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">DevGreick</span><span class="p">/</span><span class="n">ThreatDeflect</span><span class="p">.</span><span class="n">git</span>
+<span class="nb">cd </span><span class="n">ThreatDeflect</span>
+<span class="n">python</span> <span class="n">-m</span> <span class="n">venv</span> <span class="p">.</span><span class="n">venv</span>
+<span class="p">.</span><span class="n">venv</span><span class="p">\</span><span class="n">Scripts</span><span class="p">\</span><span class="n">activate</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="n">-r</span> <span class="n">requirements</span><span class="p">.</span><span class="n">txt</span>
+<span class="n">pip</span> <span class="n">install</span> <span class="n">-e</span> <span class="p">.</span>
+<span class="n">threatdeflect</span> <span class="p">-</span><span class="n">-help</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>The GUI opens with <code>threatdeflect-gui</code>.</p>
+<hr>
+<h2 id="first-use">First Use<a class="anchor" data-pagefind-ignore href="#first-use" title="Link to this section">#</a></h2>
+<p>After installing, configure at least the <strong>VirusTotal</strong> key:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:2"><input checked id="__tabbed_3_1" name="__tabbed_3" type="radio"><input id="__tabbed_3_2" name="__tabbed_3" type="radio"><div class="tabbed-labels"><label for="__tabbed_3_1">CLI</label><label for="__tabbed_3_2">GUI</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>virustotal<span class="w"> </span>YOUR_KEY
+threatdeflect<span class="w"> </span>config<span class="w"> </span>show
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<p>The welcome screen asks for the key on first launch. After that, it lives in <strong>Settings</strong>, on the <strong>API Keys</strong> tab.</p>
+</div>
+</div>
+</div>
+<p>See the <a href="/ThreatDeflect/docs/en/api-configuration/">API Guide</a> to get your keys.</p>
+<hr>
+<h2 id="uninstall">Uninstall<a class="anchor" data-pagefind-ignore href="#uninstall" title="Link to this section">#</a></h2>
+<p>Before removing the program, delete the API keys and local data:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:2"><input checked id="__tabbed_4_1" name="__tabbed_4" type="radio"><input id="__tabbed_4_2" name="__tabbed_4" type="radio"><div class="tabbed-labels"><label for="__tabbed_4_1">CLI</label><label for="__tabbed_4_2">GUI</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>config<span class="w"> </span>reset
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<p>In <strong>Settings</strong>, <strong>General</strong> tab, click <strong>Remove Keys and Data</strong>. The program closes right after.</p>
+</div>
+</div>
+</div>
+<p>Then delete the executable or run <code>uv tool uninstall threatdeflect</code> (or <code>pipx uninstall threatdeflect</code>). Excel and PDF reports are not deleted.</p>
+<p>If the program is already gone, remove these by hand:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>API keys</td>
+<td>System keyring, under the name <code>vtotalscan</code></td>
+</tr>
+<tr>
+<td>Settings and cache</td>
+<td><code>~/.config/ThreatDeflect</code> (Linux), <code>~/Library/Application Support/ThreatDeflect</code> (macOS), <code>%APPDATA%\ThreatDeflect</code> (Windows)</td>
+</tr>
+<tr>
+<td>Log</td>
+<td><code>~/threatdeflect.log</code></td>
+</tr>
+</tbody>
+</table></div>
+    </article>
+    <nav class="pager" aria-label="Adjacent pages">
+      <a class="pager__link pager__link--prev" href="/ThreatDeflect/docs/en/" rel="prev"><span class="pager__dir"><svg class="icon icon--arrow-left" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H5m6-6-6 6 6 6"/></svg>Previous</span><span class="pager__title">Home</span></a>
+      <a class="pager__link pager__link--next" href="/ThreatDeflect/docs/en/gui-guide/" rel="next"><span class="pager__dir">Next<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span><span class="pager__title">GUI Guide</span></a>
+    </nav>
+  </main>
+  <aside class="toc" aria-label="On this page">
+    <p class="toc__label">On this page</p>
+    <ul class="toc-list" data-toc>
+<li class="toc-list__l2"><a href="#executables-recommended">Executables (recommended)</a></li><li class="toc-list__l3"><a href="#windows">Windows</a></li><li class="toc-list__l3"><a href="#linux">Linux</a></li><li class="toc-list__l3"><a href="#macos">macOS</a></li><li class="toc-list__l2"><a href="#direct-install-from-github">Direct Install from GitHub</a></li><li class="toc-list__l2"><a href="#source-code">Source Code</a></li><li class="toc-list__l3"><a href="#requirements">Requirements</a></li><li class="toc-list__l3"><a href="#with-uv-recommended">With uv (recommended)</a></li><li class="toc-list__l3"><a href="#with-pip">With pip</a></li><li class="toc-list__l2"><a href="#first-use">First Use</a></li><li class="toc-list__l2"><a href="#uninstall">Uninstall</a></li>    </ul>
+  </aside>
+</div>
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">Project</p>
+        <ul>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect">GitHub</a></li>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect/releases">Releases</a></li>
+          <li><a href="https://crates.io/crates/threatdeflect-core">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Documentation</p>
+        <ul>
+          <li><a href="/ThreatDeflect/docs/en/installation/">Installation</a></li>
+          <li><a href="/ThreatDeflect/docs/en/cli-reference/">CLI Reference</a></li>
+          <li><a href="/ThreatDeflect/docs/en/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">License</p>
+        <ul>
+          <li>GPL-3.0 · <a href="https://github.com/DevGreick">DevGreick</a></li>
+          <li><a href="https://buymeacoffee.com/devgreick">Support the project</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer><dialog class="finder" data-search data-pagefind="/ThreatDeflect/pagefind/pagefind.js" data-base="/ThreatDeflect/" data-hint="Type to search every page." data-loading="Loading the search index." data-empty="Nothing found for" data-error="Search failed to load. Try again." aria-label="Search the documentation">
+  <div class="finder__bar">
+    <svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input class="finder__input" type="search" placeholder="Search the documentation" aria-label="Search the documentation" autocomplete="off" spellcheck="false" aria-controls="finder-results" data-search-input>
+    <button class="finder__close" type="button" data-search-close><kbd>Esc</kbd><span class="sr">Close</span></button>
+  </div>
+  <p class="finder__status" aria-live="polite" data-search-status>Type to search every page.</p>
+  <ol class="finder__results" id="finder-results" data-search-results></ol>
+</dialog></body>
+</html>

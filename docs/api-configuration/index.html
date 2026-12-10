@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuração de APIs · ThreatDeflect</title>
+<meta name="description" content="Como configurar VirusTotal, Shodan e as demais fontes.">
+<link rel="canonical" href="https://devgreick.github.io/ThreatDeflect/docs/api-configuration/">
+<link rel="alternate" hreflang="pt-BR" href="https://devgreick.github.io/ThreatDeflect/docs/api-configuration/">
+<link rel="alternate" hreflang="en" href="https://devgreick.github.io/ThreatDeflect/docs/en/api-configuration/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreatDeflect">
+<meta property="og:title" content="Configuração de APIs · ThreatDeflect">
+<meta property="og:description" content="Como configurar VirusTotal, Shodan e as demais fontes.">
+<meta property="og:url" content="https://devgreick.github.io/ThreatDeflect/docs/api-configuration/">
+<meta property="og:image" content="https://devgreick.github.io/ThreatDeflect/assets/logo-256.png?v=52df83a175">
+<meta name="theme-color" content="#070b11">
+<link rel="icon" href="/ThreatDeflect/assets/favicon-32.png?v=d05788038f" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ThreatDeflect/assets/apple-touch-icon-180.png?v=817318b5b9">
+<link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=orbitron:600,700,800|rajdhani:500,600,700|ibm-plex-sans:400,400i,500,600,700|ibm-plex-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="/ThreatDeflect/assets/site.css?v=f4bc99f5e1">
+<script>(function(){var d=document.documentElement,t=null;try{t=localStorage.getItem("td-theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark";d.classList.add("js")})();</script>
+<script src="/ThreatDeflect/assets/site.js?v=f047d3f45b" defer></script>
+</head>
+<body class="page-doc" data-copy="Copiar" data-copied="Copiado">
+<a class="skip" href="#main">Pular para o conteúdo</a>
+<header class="masthead">
+  <div class="masthead__inner">
+    <button class="icon-btn masthead__menu" type="button" aria-controls="sidebar" aria-expanded="false" data-nav-toggle><svg class="icon icon--menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17M3.5 12h17M3.5 17.5h10"/></svg><span class="sr">Abrir o índice</span></button>
+    <a class="brand" href="/ThreatDeflect/"><img class="brand__logo" src="/ThreatDeflect/assets/logo-64.png?v=bf5ef0bb4c" width="27" height="32" alt=""><span class="brand__word">ThreatDeflect</span></a>
+<a class="brand__section" href="/ThreatDeflect/docs/">Documentação</a>    <nav class="masthead__nav" aria-label="Projeto">
+      <a href="https://github.com/DevGreick/ThreatDeflect/releases/latest">Baixar</a>
+      <a href="https://github.com/DevGreick/ThreatDeflect"><svg class="icon icon--github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg><span>GitHub</span></a>
+    </nav>
+    <div class="masthead__tools">
+      <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog"><svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span class="search-trigger__label">Buscar</span><kbd>Ctrl K</kbd><span class="sr">Buscar na documentação</span></button>
+      <div class="langs" role="group" aria-label="Read in English">
+        <span class="langs__item" aria-current="true" lang="pt-BR" title="Português">PT</span>
+        <a class="langs__item" href="/ThreatDeflect/docs/en/api-configuration/" hreflang="en" lang="en" title="English">EN</a>
+      </div>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Alternar entre tema escuro e claro" title="Alternar entre tema escuro e claro"><svg class="icon icon--theme" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/></svg></button>
+    </div>
+  </div>
+</header><div class="docs">
+  <div class="docs__backdrop" data-nav-backdrop></div>
+  <aside class="sidebar" id="sidebar" aria-label="Documentação" data-sidebar>
+    <div class="sidebar__close"><button class="icon-btn" type="button" data-nav-close><svg class="icon icon--close" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg><span class="sr">Fechar</span></button></div>
+    <nav aria-label="Documentação">
+      <p class="sidebar__group">Começo</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/"><span class="sidebar__num">01</span><span class="sidebar__title">Início</span></a></li>
+        <li><a href="/ThreatDeflect/docs/installation/"><span class="sidebar__num">02</span><span class="sidebar__title">Instalação</span></a></li>
+      </ul>
+      <p class="sidebar__group">Uso</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/gui-guide/"><span class="sidebar__num">03</span><span class="sidebar__title">Guia da GUI</span></a></li>
+        <li><a href="/ThreatDeflect/docs/cli-reference/"><span class="sidebar__num">04</span><span class="sidebar__title">Referência da CLI</span></a></li>
+        <li><a href="/ThreatDeflect/docs/api-configuration/" aria-current="page"><span class="sidebar__num">05</span><span class="sidebar__title">APIs</span></a></li>
+        <li><a href="/ThreatDeflect/docs/ai-integration/"><span class="sidebar__num">06</span><span class="sidebar__title">IA local</span></a></li>
+      </ul>
+      <p class="sidebar__group">Por dentro</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/rules-engine/"><span class="sidebar__num">07</span><span class="sidebar__title">Rules Engine</span></a></li>
+        <li><a href="/ThreatDeflect/docs/rust-engine/"><span class="sidebar__num">08</span><span class="sidebar__title">Rust Engine</span></a></li>
+      </ul>
+      <p class="sidebar__group">Projeto</p>
+      <ul class="sidebar__list">
+        <li><a href="/ThreatDeflect/docs/contributing/"><span class="sidebar__num">09</span><span class="sidebar__title">Contribuição</span></a></li>
+        <li><a href="/ThreatDeflect/docs/changelog/"><span class="sidebar__num">10</span><span class="sidebar__title">Changelog</span></a></li>
+      </ul>
+    </nav>
+  </aside>
+  <main class="docs__main" id="main">
+    <article class="prose" data-pagefind-body>
+      <p class="kicker docs__kicker" data-pagefind-ignore>05 · Uso</p>
+      <h1 id="configuracao-de-apis">Configuração de APIs</h1>
+      <details class="toc-inline" data-pagefind-ignore>
+        <summary>Nesta página</summary>
+        <ul class="toc-list">
+<li class="toc-list__l2"><a href="#visao-geral">Visão geral</a></li><li class="toc-list__l2"><a href="#como-obter-as-chaves">Como obter as chaves</a></li><li class="toc-list__l3"><a href="#virustotal-obrigatoria">VirusTotal (obrigatória)</a></li><li class="toc-list__l3"><a href="#github">GitHub</a></li><li class="toc-list__l3"><a href="#gitlab">GitLab</a></li><li class="toc-list__l3"><a href="#abuseipdb">AbuseIPDB</a></li><li class="toc-list__l3"><a href="#shodan">Shodan</a></li><li class="toc-list__l3"><a href="#urlhaus">URLHaus</a></li><li class="toc-list__l3"><a href="#malwarebazaar">MalwareBazaar</a></li><li class="toc-list__l2"><a href="#configurando-as-chaves">Configurando as chaves</a></li><li class="toc-list__l2"><a href="#armazenamento-seguro">Armazenamento seguro</a></li><li class="toc-list__l2"><a href="#cache">Cache</a></li>        </ul>
+      </details>
+      
+<h2 id="visao-geral">Visão geral<a class="anchor" data-pagefind-ignore href="#visao-geral" title="Link para esta seção">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Serviço</th>
+<th>Necessidade</th>
+<th>O que habilita</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>VirusTotal</strong></td>
+<td>Obrigatória</td>
+<td>Reputação de IPs, URLs e arquivos</td>
+</tr>
+<tr>
+<td><strong>GitHub</strong></td>
+<td>Recomendada</td>
+<td>Análise de repositórios (rate limit 5000 req/hr)</td>
+</tr>
+<tr>
+<td><strong>GitLab</strong></td>
+<td>Recomendada</td>
+<td>Análise de repositórios GitLab</td>
+</tr>
+<tr>
+<td><strong>AbuseIPDB</strong></td>
+<td>Opcional</td>
+<td>Score de abuso de IPs</td>
+</tr>
+<tr>
+<td><strong>Shodan</strong></td>
+<td>Opcional</td>
+<td>Portas abertas e serviços</td>
+</tr>
+<tr>
+<td><strong>URLHaus</strong></td>
+<td>Opcional</td>
+<td>URLs usadas para distribuir malware</td>
+</tr>
+<tr>
+<td><strong>MalwareBazaar</strong></td>
+<td>Opcional</td>
+<td>Identificação de ameaças por hash</td>
+</tr>
+<tr>
+<td><strong>Ollama</strong></td>
+<td>Opcional</td>
+<td>Resumos automáticos com IA local</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="como-obter-as-chaves">Como obter as chaves<a class="anchor" data-pagefind-ignore href="#como-obter-as-chaves" title="Link para esta seção">#</a></h2>
+<h3 id="virustotal-obrigatoria">VirusTotal (obrigatória)<a class="anchor" data-pagefind-ignore href="#virustotal-obrigatoria" title="Link para esta seção">#</a></h3>
+<ol>
+<li>Crie uma conta em <a href="https://www.virustotal.com" rel="noopener">virustotal.com</a></li>
+<li>Acesse seu perfil e copie a API Key</li>
+<li>Plano gratuito: 500 requisições/dia</li>
+</ol>
+<h3 id="github">GitHub<a class="anchor" data-pagefind-ignore href="#github" title="Link para esta seção">#</a></h3>
+<ol>
+<li>Acesse <a href="https://github.com/settings/tokens" rel="noopener">github.com/settings/tokens</a></li>
+<li>Gere um token com permissão de leitura pública</li>
+<li>Aumenta o rate limit de 60 para 5000 req/hr</li>
+</ol>
+<h3 id="gitlab">GitLab<a class="anchor" data-pagefind-ignore href="#gitlab" title="Link para esta seção">#</a></h3>
+<ol>
+<li>Acesse Settings &gt; Access Tokens no GitLab</li>
+<li>Crie um token com scope <code>read_api</code></li>
+</ol>
+<h3 id="abuseipdb">AbuseIPDB<a class="anchor" data-pagefind-ignore href="#abuseipdb" title="Link para esta seção">#</a></h3>
+<ol>
+<li>Registre-se em <a href="https://www.abuseipdb.com" rel="noopener">abuseipdb.com</a></li>
+<li>Acesse API &gt; Create Key</li>
+<li>Plano gratuito: 1000 checks/dia</li>
+</ol>
+<h3 id="shodan">Shodan<a class="anchor" data-pagefind-ignore href="#shodan" title="Link para esta seção">#</a></h3>
+<ol>
+<li>Crie conta em <a href="https://www.shodan.io" rel="noopener">shodan.io</a></li>
+<li>A API Key está no dashboard</li>
+<li>Plano gratuito disponível</li>
+</ol>
+<h3 id="urlhaus">URLHaus<a class="anchor" data-pagefind-ignore href="#urlhaus" title="Link para esta seção">#</a></h3>
+<ol>
+<li>Registre-se em <a href="https://urlhaus.abuse.ch" rel="noopener">urlhaus.abuse.ch</a></li>
+<li>A API é gratuita e sem limite</li>
+</ol>
+<h3 id="malwarebazaar">MalwareBazaar<a class="anchor" data-pagefind-ignore href="#malwarebazaar" title="Link para esta seção">#</a></h3>
+<ol>
+<li>API gratuita em <a href="https://bazaar.abuse.ch" rel="noopener">bazaar.abuse.ch</a></li>
+<li>Não requer autenticação para consultas por hash</li>
+</ol>
+<hr>
+<h2 id="configurando-as-chaves">Configurando as chaves<a class="anchor" data-pagefind-ignore href="#configurando-as-chaves" title="Link para esta seção">#</a></h2>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">CLI</label><label for="__tabbed_1_2">GUI</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-bash highlight" data-lang="bash"><pre><span></span><code>threatdeflect<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>virustotal<span class="w"> </span>SUA_CHAVE
+threatdeflect<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>github<span class="w"> </span>SEU_TOKEN
+threatdeflect<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>abuseipdb<span class="w"> </span>SUA_CHAVE
+threatdeflect<span class="w"> </span>config<span class="w"> </span><span class="nb">set</span><span class="w"> </span>shodan<span class="w"> </span>SUA_CHAVE
+threatdeflect<span class="w"> </span>config<span class="w"> </span>show
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<ol>
+<li>Clique em <strong>Configurações</strong> no canto superior direito</li>
+<li>Navegue até a aba <strong>Chaves de API</strong></li>
+<li>Cole cada chave no campo correspondente</li>
+<li>As chaves são salvas automaticamente</li>
+</ol>
+</div>
+</div>
+</div>
+<hr>
+<h2 id="armazenamento-seguro">Armazenamento seguro<a class="anchor" data-pagefind-ignore href="#armazenamento-seguro" title="Link para esta seção">#</a></h2>
+<p>As chaves são armazenadas no keyring do sistema operacional:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Sistema</th>
+<th>Backend</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td>Credential Locker</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>Keychain</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td>Secret Service (GNOME Keyring, KWallet)</td>
+</tr>
+</tbody>
+</table></div>
+<p>As chaves nunca são salvas em arquivos de texto ou variáveis de ambiente.</p>
+<hr>
+<h2 id="cache">Cache<a class="anchor" data-pagefind-ignore href="#cache" title="Link para esta seção">#</a></h2>
+<p>O ThreatDeflect usa cache SQLite para evitar consultas repetidas as APIs. O cache e armazenado na subpasta <code>.threatdeflect_cache/</code> no diretório do executável.</p>
+<p>Isso preserva sua cota de requisições e acelera análises recorrentes.</p>
+<p>Para limpar o cache na GUI, use o botão <strong>Limpar</strong> na aba de IOCs.</p>
+    </article>
+    <nav class="pager" aria-label="Páginas vizinhas">
+      <a class="pager__link pager__link--prev" href="/ThreatDeflect/docs/cli-reference/" rel="prev"><span class="pager__dir"><svg class="icon icon--arrow-left" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12H5m6-6-6 6 6 6"/></svg>Anterior</span><span class="pager__title">Referência da CLI</span></a>
+      <a class="pager__link pager__link--next" href="/ThreatDeflect/docs/ai-integration/" rel="next"><span class="pager__dir">Próximo<svg class="icon icon--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span><span class="pager__title">IA local</span></a>
+    </nav>
+  </main>
+  <aside class="toc" aria-label="Nesta página">
+    <p class="toc__label">Nesta página</p>
+    <ul class="toc-list" data-toc>
+<li class="toc-list__l2"><a href="#visao-geral">Visão geral</a></li><li class="toc-list__l2"><a href="#como-obter-as-chaves">Como obter as chaves</a></li><li class="toc-list__l3"><a href="#virustotal-obrigatoria">VirusTotal (obrigatória)</a></li><li class="toc-list__l3"><a href="#github">GitHub</a></li><li class="toc-list__l3"><a href="#gitlab">GitLab</a></li><li class="toc-list__l3"><a href="#abuseipdb">AbuseIPDB</a></li><li class="toc-list__l3"><a href="#shodan">Shodan</a></li><li class="toc-list__l3"><a href="#urlhaus">URLHaus</a></li><li class="toc-list__l3"><a href="#malwarebazaar">MalwareBazaar</a></li><li class="toc-list__l2"><a href="#configurando-as-chaves">Configurando as chaves</a></li><li class="toc-list__l2"><a href="#armazenamento-seguro">Armazenamento seguro</a></li><li class="toc-list__l2"><a href="#cache">Cache</a></li>    </ul>
+  </aside>
+</div>
+<footer class="colophon">
+  <div class="colophon__inner">
+    <p class="colophon__word" aria-hidden="true">ThreatDeflect</p>
+    <div class="colophon__grid">
+      <div>
+        <p class="colophon__label">Projeto</p>
+        <ul>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect">GitHub</a></li>
+          <li><a href="https://github.com/DevGreick/ThreatDeflect/releases">Releases</a></li>
+          <li><a href="https://crates.io/crates/threatdeflect-core">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Documentação</p>
+        <ul>
+          <li><a href="/ThreatDeflect/docs/installation/">Instalação</a></li>
+          <li><a href="/ThreatDeflect/docs/cli-reference/">Referência da CLI</a></li>
+          <li><a href="/ThreatDeflect/docs/changelog/">Changelog</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="colophon__label">Licença</p>
+        <ul>
+          <li>GPL-3.0 · <a href="https://github.com/DevGreick">DevGreick</a></li>
+          <li><a href="https://buymeacoffee.com/devgreick">Apoie o projeto</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</footer><dialog class="finder" data-search data-pagefind="/ThreatDeflect/pagefind/pagefind.js" data-base="/ThreatDeflect/" data-hint="Digite para buscar em todas as páginas." data-loading="Carregando o índice de busca." data-empty="Nada encontrado para" data-error="A busca não carregou. Tente de novo." aria-label="Buscar na documentação">
+  <div class="finder__bar">
+    <svg class="icon icon--search" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    <input class="finder__input" type="search" placeholder="Buscar na documentação" aria-label="Buscar na documentação" autocomplete="off" spellcheck="false" aria-controls="finder-results" data-search-input>
+    <button class="finder__close" type="button" data-search-close><kbd>Esc</kbd><span class="sr">Fechar</span></button>
+  </div>
+  <p class="finder__status" aria-live="polite" data-search-status>Digite para buscar em todas as páginas.</p>
+  <ol class="finder__results" id="finder-results" data-search-results></ol>
+</dialog></body>
+</html>

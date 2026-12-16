@@ -7,14 +7,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   PYTHON_VERSION: '3.12'
   RUST_TOOLCHAIN: 'stable'
 
 jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: tests
     strategy:
       fail-fast: false
       matrix:
@@ -38,22 +43,34 @@ jobs:
 
     steps:
       # ── Checkout ──
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
 
       # ── Python ──
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
+      - name: Check that the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])" | tr -d '\r')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
+            exit 1
+          fi
+
       # ── Rust ──
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
       - name: Cache Rust dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/registry
@@ -70,8 +87,7 @@ jobs:
           python -m venv .venv
           source .venv/bin/activate
           pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pyinstaller maturin
+          pip install --require-hashes --only-binary :all: -r requirements.lock
           echo "VIRTUAL_ENV=$VIRTUAL_ENV" >> $GITHUB_ENV
           echo "$VIRTUAL_ENV/bin" >> $GITHUB_PATH
 
@@ -82,14 +98,13 @@ jobs:
           python -m venv .venv
           .venv\Scripts\Activate.ps1
           pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pyinstaller maturin
+          pip install --require-hashes --only-binary :all: -r requirements.lock
           echo "VIRTUAL_ENV=$env:VIRTUAL_ENV" >> $env:GITHUB_ENV
           echo "$env:VIRTUAL_ENV\Scripts" >> $env:GITHUB_PATH
 
       # ── Build and install Rust module via maturin ──
       - name: Build and install Rust module
-        run: maturin develop --release
+        run: maturin develop --release --locked
 
       # ── Linux: install system deps for PySide6 ──
       - name: Install Linux system dependencies
@@ -140,16 +155,51 @@ jobs:
           chmod +x "dist/${{ matrix.gui_artifact }}" "dist/${{ matrix.cli_artifact }}" 2>/dev/null || true
           ls -la dist/
 
+      - name: Smoke test the CLI executable
+        shell: bash
+        env:
+          CLI_ARTIFACT: dist/${{ matrix.cli_artifact }}
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])" | tr -d '\r')
+          output=$("$CLI_ARTIFACT" --version | tr -d '\r')
+          echo "$output"
+          if ! echo "$output" | grep -Fxq "ThreatDeflect $version"; then
+            echo "::error::$CLI_ARTIFACT --version did not report ThreatDeflect $version"
+            exit 1
+          fi
+
+      - name: Smoke test the GUI executable
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GUI_ARTIFACT: dist/${{ matrix.gui_artifact }}
+          STARTUP_SECONDS: '15'
+          QT_QPA_PLATFORM: offscreen
+          PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+          HOME: ${{ runner.temp }}/smoke-home
+        run: |
+          mkdir -p "$HOME"
+          "$GUI_ARTIFACT" &
+          pid=$!
+          sleep "$STARTUP_SECONDS"
+          if ! kill -0 "$pid" 2>/dev/null; then
+            code=0
+            wait "$pid" || code=$?
+            echo "::error::$GUI_ARTIFACT exited during startup with code $code"
+            exit 1
+          fi
+          kill "$pid" 2>/dev/null || true
+
       # ── Upload artifacts ──
       - name: Upload GUI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ matrix.gui_artifact }}
           path: dist/${{ matrix.gui_artifact }}
           retention-days: 5
 
       - name: Upload CLI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ matrix.cli_artifact }}
           path: dist/${{ matrix.cli_artifact }}
@@ -157,15 +207,20 @@ jobs:
 
   # ── Release ──
   release:
-    needs: build
+    needs: [tests, build]
     runs-on: ubuntu-latest
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    if: ${{ !cancelled() && needs.tests.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           path: artifacts/
 
@@ -194,8 +249,12 @@ jobs:
           done
           exit "$missing"
 
+      - name: Write checksums
+        working-directory: release
+        run: sha256sum ThreatDeflect-* > SHA256SUMS
+
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           generate_release_notes: false
           files: release/*

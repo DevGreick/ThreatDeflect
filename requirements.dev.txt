@@ -1,4 +1,5 @@
 # requirements.dev.txt
-pytest
-pytest-qt
-pytest-mock
+pytest>=9,<10
+pytest-qt>=4.5,<5
+maturin>=1.4,<2
+pyinstaller>=6,<7

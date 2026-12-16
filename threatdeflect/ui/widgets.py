@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from threatdeflect.core.repository_analyzer import AI_NOT_CONFIGURED_NOTE, AI_NOT_USED_NOTE
 from threatdeflect.ui import theme
 from threatdeflect.ui.translations import T
 
@@ -170,6 +171,8 @@ class ResultsPanel(QWidget):
         self._chips_bar.setVisible(False)
 
         self._unread: List[Tuple[str, str]] = []
+        self._repositories: List[Dict[str, Any]] = []
+        self._ai_available = False
         self._notice = QLabel()
         self._notice.setObjectName("warningNote")
         self._notice.setTextFormat(Qt.TextFormat.PlainText)
@@ -243,6 +246,7 @@ class ResultsPanel(QWidget):
         self._table.setRowCount(0)
         self._more.clear()
         self._unread = []
+        self._repositories = []
         self._notice.clear()
         self._notice.setVisible(False)
         self._notes.clear()
@@ -252,6 +256,7 @@ class ResultsPanel(QWidget):
 
     def show_repo_results(self, results: Dict[str, Any], requested: Optional[Sequence[str]] = None) -> Tuple[int, int]:
         repositories: List[Dict[str, Any]] = results.get("repositories", []) or []
+        self._repositories = repositories
         self._unread = unread_repositories(repositories, requested)
         rows: List[Tuple[str, Dict[str, Any]]] = [
             (str(repo.get("url", "")), finding)
@@ -283,9 +288,7 @@ class ResultsPanel(QWidget):
         for row, (repo_url, finding) in enumerate(visible):
             self._fill_row(row, repo_url, finding, mono)
         self._chips_bar.setVisible(True)
-        note_lines = self._note_lines(repositories)
-        self._notes.setPlainText("\n".join(note_lines))
-        self._notes.setVisible(bool(note_lines))
+        self._render_notes()
         unread_lines = self._unread_lines()
         self._notice.setText("\n".join([T("results_unread_notice", count=len(self._unread)), *unread_lines]) if rows and self._unread else "")
         self._notice.setVisible(bool(rows and self._unread))
@@ -298,6 +301,16 @@ class ResultsPanel(QWidget):
             theme.repolish(self._empty)
             self._stack.setCurrentWidget(self._empty)
         return len(rows), review_total
+
+    def set_ai_available(self, available: bool) -> None:
+        if available != self._ai_available:
+            self._ai_available = available
+            self._render_notes()
+
+    def _render_notes(self) -> None:
+        note_lines = self._note_lines(self._repositories)
+        self._notes.setPlainText("\n".join(note_lines))
+        self._notes.setVisible(bool(note_lines))
 
     def _unread_lines(self) -> List[str]:
         lines = [f"{url}: {reason}" if reason else url for url, reason in self._unread[: self.MAX_UNREAD_LINES]]
@@ -317,6 +330,8 @@ class ResultsPanel(QWidget):
                 text = str(note)
                 if reason and (text in reason or reason in text):
                     continue
+                if self._ai_available:
+                    text = text.replace(AI_NOT_CONFIGURED_NOTE, AI_NOT_USED_NOTE)
                 lines.append(f"{url}: {text}" if several and url else text)
         return list(dict.fromkeys(lines))
 

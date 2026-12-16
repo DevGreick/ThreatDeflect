@@ -3,6 +3,7 @@ from typing import Any, Dict, List
 from PySide6.QtWidgets import QPlainTextEdit
 
 from test_gui_fixtures import app, dialogs, offline_network
+from threatdeflect.core.repository_analyzer import AI_NOT_CONFIGURED_NOTE, AI_NOT_USED_NOTE
 from threatdeflect.ui.main_gui import VtotalscanGUI
 from threatdeflect.ui.translations import T
 from threatdeflect.ui.widgets import ResultsPanel
@@ -21,6 +22,8 @@ SUPPRESSED = (
 MARKUP = "<b>negrito</b> <img src='/nonexistent/x.png'> &amp; <a href='https://example.org'>link</a>"
 NOTES: List[str] = [LEFT_OUT, INCOMPLETE, SUPPRESSED, MARKUP]
 UNREACHABLE = "Repositório vazio ou inacessível."
+WITHOUT_AI = f"7 itens de confiança intermediária aguardam revisão manual {AI_NOT_CONFIGURED_NOTE}."
+AFTER_AI = f"7 itens de confiança intermediária aguardam revisão manual {AI_NOT_USED_NOTE}."
 
 
 def _repository(url: str, notes: List[str], findings: int = 0, files: int = 4, **extra: Any) -> Dict[str, Any]:
@@ -116,3 +119,27 @@ def test_notes_are_removed_with_the_results(app: VtotalscanGUI) -> None:
     panel.show_repo_results({"repositories": [_repository("/tmp/project", [], findings=1)]})
     assert panel.notes_text == ""
     assert _notes_box(panel).isHidden()
+
+
+def test_review_note_follows_the_model_list_after_the_scan(app: VtotalscanGUI) -> None:
+    panel = app.results_panel
+    panel.show_repo_results({"repositories": [_repository("/tmp/project", [WITHOUT_AI, LEFT_OUT], findings=1)]})
+    assert panel.notes_text.splitlines() == [WITHOUT_AI, LEFT_OUT]
+
+    app.populate_model_menu(["qwen3:8b"])
+    assert panel.notes_text.splitlines() == [AFTER_AI, LEFT_OUT]
+    assert not _notes_box(panel).isHidden()
+
+    app.populate_model_menu([])
+    assert panel.notes_text.splitlines() == [WITHOUT_AI, LEFT_OUT]
+
+
+def test_results_shown_with_a_model_listed_do_not_say_that_no_ai_is_configured(app: VtotalscanGUI) -> None:
+    app.populate_model_menu(["qwen3:8b"])
+    panel = app.results_panel
+    panel.show_repo_results({"repositories": [_repository("/tmp/project", [WITHOUT_AI], findings=1)]})
+    assert panel.notes_text == AFTER_AI
+
+    panel.clear_results()
+    app.populate_model_menu([])
+    assert panel.notes_text == "" and _notes_box(panel).isHidden()

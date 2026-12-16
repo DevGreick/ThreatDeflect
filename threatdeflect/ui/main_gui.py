@@ -1501,6 +1501,7 @@ class VtotalscanGUI(QMainWindow):
         else:
             self.selected_model.addItem(failure or T("models_none"))
         self.selected_model.setEnabled(self._models_ready)
+        self.results_panel.set_ai_available(self._models_ready)
 
     def select_file(self) -> None:
         filepath, _ = QFileDialog.getOpenFileName(self, T("import_targets_button"), "", T("text_file_filter"))

@@ -90,6 +90,8 @@ HOOK_SEGMENT_SPLIT = re.compile(r"\s*(?:;|&&|\|\||\n)\s*")
 HOOK_COMMENT = re.compile(r"(?:^|\s)#.*$")
 HOOK_REVIEW_CONFIDENCE = 0.5
 HOOK_ESCALATED_CONFIDENCE = 0.85
+AI_NOT_CONFIGURED_NOTE = "(sem IA local configurada)"
+AI_NOT_USED_NOTE = "(a IA local não participou desta análise)"
 
 TEMPLATE_ENV_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults", ".test", ".tpl", ".ci", ".testing")
 SECRET_KEY_NAME = re.compile(
@@ -1081,7 +1083,7 @@ class RepositoryAnalyzer:
                 self._to_review(finding, "Confiança intermediária (IA local indisponível)")
             self._add_note(
                 _count(len(candidates), "item de confiança intermediária aguarda", "itens de confiança intermediária aguardam")
-                + " revisão manual (sem IA local configurada)."
+                + f" revisão manual {AI_NOT_CONFIGURED_NOTE}."
             )
             return
 

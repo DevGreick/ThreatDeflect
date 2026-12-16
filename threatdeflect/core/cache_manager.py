@@ -146,10 +146,11 @@ class CacheManager:
 
             rows_to_insert = []
             for file_path, data in repo_state.items():
-                if download_failed(file_path, str(data.get('hash') or '')):
+                content_hash = data.get('hash')
+                if not content_hash or download_failed(file_path, str(content_hash)):
                     continue
                 data_json = json.dumps(data.get('data', {}))
-                rows_to_insert.append((file_path, data['hash'], data_json))
+                rows_to_insert.append((file_path, str(content_hash), data_json))
 
             # Use explicit transaction to avoid data loss if process dies mid-update
             cursor.execute("BEGIN IMMEDIATE")

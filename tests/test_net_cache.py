@@ -1,3 +1,4 @@
+import logging
 import os
 import stat
 import sys
@@ -79,3 +80,21 @@ def test_cleared_cache_folder_stays_private(isolated_home: Path) -> None:
     assert ok
     assert mode_of(cache.db_path.parent) == 0o700
     assert not cache.db_path.exists()
+
+
+def test_entries_without_a_hash_do_not_block_the_rest(isolated_home: Path, caplog: pytest.LogCaptureFixture) -> None:
+    cache = CacheManager(REPO_URL)
+    state: Dict[str, Dict[str, Any]] = {
+        "static/vendor.min.js": {"hash": None, "data": {"findings": []}},
+        "src/i18n/pt.json": {"hash": "", "data": {"findings": []}},
+        "src/a.py": {"hash": "120-1765843200", "data": {"findings": []}},
+    }
+    try:
+        with caplog.at_level(logging.ERROR):
+            cache.update_cache(state)
+        stored = cache.get_cached_results()
+    finally:
+        cache.close()
+
+    assert stored == {"src/a.py": {"hash": "120-1765843200", "data": {"findings": []}}}
+    assert not caplog.records

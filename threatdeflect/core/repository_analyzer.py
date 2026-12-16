@@ -991,6 +991,9 @@ class RepositoryAnalyzer:
                 except Exception as exc:
                     logging.error(f"Erro ao analisar dependência {dep_info['pkg']}: {exc}")
 
+    def _has_reputation_source(self) -> bool:
+        return bool(getattr(self.api_client, "vt_api_key", None) or getattr(self.api_client, "urlhaus_api_key", None))
+
     def _check_extracted_iocs_reputation(self) -> None:
         all_extracted = self.results.get("extracted_iocs", [])
         if not all_extracted:
@@ -1002,7 +1005,7 @@ class RepositoryAnalyzer:
 
         urls_to_check = unique_urls[:self.MAX_IOC_CHECKS]
         limit_reached = len(unique_urls) > self.MAX_IOC_CHECKS
-        if limit_reached:
+        if limit_reached and self._has_reputation_source():
             self._add_note(f"{len(unique_urls)} URLs extraídas; reputação consultada para as primeiras {self.MAX_IOC_CHECKS}.")
         self._update_status(f"Verificando reputacao de {len(urls_to_check)} IOCs unicos...")
 

@@ -248,3 +248,29 @@ class TestURLhausIOCCheck:
         analyzer._check_extracted_iocs_reputation()
 
         mock_api_client.check_url_urlhaus.assert_called_once_with("http://evil.com/payload")
+
+    def test_limit_note_needs_a_reputation_key(self, mock_api_client):
+        mock_api_client.vt_api_key = ""
+        mock_api_client.urlhaus_api_key = None
+        mock_api_client.check_url.return_value = None
+        mock_api_client.check_url_urlhaus.return_value = None
+        analyzer = RepositoryAnalyzer("https://github.com/test/repo", mock_api_client)
+        total = analyzer.MAX_IOC_CHECKS + 1
+        analyzer.results["extracted_iocs"] = [{"ioc": f"http://host{index}.example/a"} for index in range(total)]
+
+        analyzer._check_extracted_iocs_reputation()
+
+        assert not [note for note in analyzer.results["notes"] if "reputação" in note]
+
+    def test_limit_note_is_kept_with_a_reputation_key(self, mock_api_client):
+        mock_api_client.vt_api_key = "x" * 16
+        mock_api_client.urlhaus_api_key = None
+        mock_api_client.check_url.return_value = {"data": {}}
+        mock_api_client.check_url_urlhaus.return_value = None
+        analyzer = RepositoryAnalyzer("https://github.com/test/repo", mock_api_client)
+        total = analyzer.MAX_IOC_CHECKS + 1
+        analyzer.results["extracted_iocs"] = [{"ioc": f"http://host{index}.example/a"} for index in range(total)]
+
+        analyzer._check_extracted_iocs_reputation()
+
+        assert [note for note in analyzer.results["notes"] if "reputação" in note]

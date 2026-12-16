@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "threatdeflect"
-version = "3.5.2"
+version = "3.6.0"
 description = "Secret and threat scanner for repositories, IOCs and files, with GUI and CLI and a Rust engine."
 readme = "README.en.md"
 license = {text = "GPL-3.0-only"}

@@ -38,7 +38,7 @@ Add the engine shipped with a ThreatDeflect release to your `Cargo.toml`, as a g
 
 ```toml
 [dependencies]
-threatdeflect-core = { git = "https://github.com/DevGreick/ThreatDeflect", tag = "v3.5.2" }
+threatdeflect-core = { git = "https://github.com/DevGreick/ThreatDeflect", tag = "v3.6.0" }
 ```
 
 The crate is also on crates.io (`cargo add threatdeflect-core`), where the published version can be behind this repository.

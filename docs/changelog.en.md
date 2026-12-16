@@ -1,5 +1,74 @@
 # Changelog
 
+## v3.6.0 (2026-12-16)
+
+### Detection
+
+- Six new rules: Credential Exfiltration, LOLBin Remote Execution, Slack App Token, GitLab Service Token, Stripe Webhook Secret, and Google OAuth Client Secret (68 rules in total)
+- More secret formats recognized: `npm_` tokens anywhere, JWT in a `Bearer` header, Slack `xoxe-` tokens, the current Mailgun key, DigitalOcean `doo_v1_` and `dor_v1_` tokens, Discord webhooks on `ptb.` and with an API version, and database URLs with only a password, with a driver (`postgresql+psycopg2://`), or on `mariadb`, `sqlserver`, `rediss`, and `amqps`
+- More suspicious commands recognized: obfuscated JNDI (`${${lower:j}ndi:`), `pwsh` with an encoded command, a payload decoded with `openssl` or `xxd` and executed, an SSH key written with `tee`, and ngrok `tcp://` tunnels
+- AWS role, user, and group IDs (AROA, AIDA, AGPA) are no longer reported as keys, and Telegram and PyPI tokens are only reported in the format issued by the service
+- A download piped into an interpreter is recognized behind `sudo`, `env`, `timeout`, and similar wrappers, with `$SHELL`, with a redirection or a trailing comment, and with the command split over several lines
+- Behavior rules (reverse shells, download and run, sensitive file access) also apply to Go, Java, and other compiled code
+- Markers such as `nosec` and `gitleaks:allow` no longer hide suspicious commands; the secrets they hide are counted in the scan notes and shown in paranoid mode
+- A mining pool name without a port and `xmrig` alone go to review instead of becoming a finding
+- The risk score never goes above the band of the highest severity found in the repository
+- Dependencies: vulnerabilities are only checked for an exact version (a lockfile entry or `==`); version ranges get only the malicious package check; the `yarn.lock` of Yarn 2 and newer is read
+- Cached results from earlier versions are discarded
+
+### Repository Scans
+
+- GitLab: projects in subgroups, a chosen branch, and files with special characters in the path are analyzed
+- GitHub: scanning a branch downloads the files from that same branch
+- A file whose download failed is no longer cached as clean and is read again on the next scan
+- An incomplete listing, files left out, and repositories that could not be read are shown in the scan notes, the reports, and the SARIF file
+- A local path is never sent to GitHub, and a folder that does not exist is refused
+- Paranoid mode also analyzes generated and third-party folders
+- The scan cache is accessible only to its own user and is rebuilt when damaged
+
+### CLI
+
+- Same exit codes in `ioc`, `file`, and `repo`: 1 for an error or an incomplete analysis, 2 for `--fail-on`, and 130 for Ctrl+C
+- `repo` ends with code 1 when a repository could not be analyzed, when files were left out, or when the listing came incomplete
+- `ioc` lists the lines that are neither an IP nor a URL, analyzes the rest, and ends with code 1
+- Indicators with an IP in the URL, IPv6, punycode, and defanged notation (`hxxp://`, `[.]`) are accepted, and the target list may be UTF-16 or UTF-8 with BOM
+- The report and SARIF paths are checked before the scan
+- The CLI works with a non-UTF-8 terminal, a read-only home folder, and a damaged `settings.ini`
+- Without arguments, the CLI shows the help; with no language chosen, it follows the system language
+
+### GUI
+
+- Settings, updates, analysis dialogs, and the progress bar follow the chosen language
+- The Results tab shows the scan notes and the repositories that could not be read
+- Lines that are neither an IP nor a URL are listed before the analysis, and the final dialog warns when an item could not be analyzed
+- When only the report file cannot be written, the results stay on screen
+- The progress bar shows how many repositories or files are done
+- The window closes cleanly while tasks are running
+- Clearing a key field removes the key from the keyring
+- Self-update: on Windows, it waits for the app to close and accepts folders with parentheses and other special characters; on Linux and macOS, the script is now executable
+- The GUI executable answers `--version`
+
+### Local AI
+
+- Only a local Ollama endpoint is accepted, and requests do not go through system proxies
+- A model failure is shown with its reason instead of being saved as the summary, and the report keeps the built-in summary
+- The summary says which repositories and lookups failed and is checked against the indicators of the analysis
+- Model names without a tag are accepted
+- The prompt has a fixed size and each request uses an 8192-token context
+
+### Reports and Output
+
+- A repository that could not be analyzed is shown as "Não analisado" in the workbook and the PDF instead of clean
+- The PDF includes the IP, URL, and file tables and the notes of each repository
+- A target unknown to VirusTotal is shown as "Não encontrado", not as zero detections
+- SARIF: every location of a repeated secret, a fixed severity per rule, and a warning when files were left out
+- The PDF is generated even with a cell taller than the page and with characters missing from the font
+- URLs with invisible characters, text direction controls, or a domain in another script get an alert in the report
+
+### Releases
+
+- Every release ships a `SHA256SUMS` file with the SHA-256 digest of each executable
+
 ## v3.5.2 (2026-12-10)
 
 ### Detection

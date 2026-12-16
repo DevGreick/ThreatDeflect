@@ -34,7 +34,7 @@ crates.io can be behind this repository. To build against the exact engine shipp
 
 ```toml
 [dependencies]
-threatdeflect-core = { git = "https://github.com/DevGreick/ThreatDeflect", tag = "v3.5.2" }
+threatdeflect-core = { git = "https://github.com/DevGreick/ThreatDeflect", tag = "v3.6.0" }
 ```
 
 ```rust

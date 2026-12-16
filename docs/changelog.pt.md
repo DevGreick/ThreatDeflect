@@ -1,5 +1,74 @@
 # Changelog
 
+## v3.6.0 (2026-12-16)
+
+### Detecção
+
+- Seis regras novas: Credential Exfiltration, LOLBin Remote Execution, Slack App Token, GitLab Service Token, Stripe Webhook Secret e Google OAuth Client Secret (68 regras no total)
+- Mais formatos de segredo reconhecidos: token `npm_` em qualquer lugar, JWT em cabeçalho `Bearer`, tokens `xoxe-` do Slack, chave atual do Mailgun, tokens `doo_v1_` e `dor_v1_` da DigitalOcean, webhooks do Discord em `ptb.` e com versão de API, e URLs de banco só com senha, com driver (`postgresql+psycopg2://`) ou em `mariadb`, `sqlserver`, `rediss` e `amqps`
+- Mais comandos suspeitos reconhecidos: JNDI ofuscado (`${${lower:j}ndi:`), `pwsh` com comando codificado, payload decodificado com `openssl` ou `xxd` e executado, chave SSH gravada com `tee` e túneis `tcp://` do ngrok
+- IDs de role, usuário e grupo da AWS (AROA, AIDA, AGPA) não são mais reportados como chave, e tokens do Telegram e do PyPI só são reportados no formato emitido pelo serviço
+- Download encadeado em um interpretador é reconhecido atrás de `sudo`, `env`, `timeout` e comandos parecidos, com `$SHELL`, com redirecionamento ou comentário no fim da linha e com o comando quebrado em várias linhas
+- As regras de comportamento (shell reverso, download e execução, acesso a arquivos sensíveis) valem também para Go, Java e outros códigos compilados
+- Marcadores como `nosec` e `gitleaks:allow` não escondem mais comandos suspeitos; os segredos que eles escondem são contados nas observações da análise e aparecem no modo paranoico
+- Nome de pool de mineração sem porta e `xmrig` sozinho vão para a revisão em vez de virar achado
+- A nota de risco nunca passa da faixa da severidade mais alta encontrada no repositório
+- Dependências: vulnerabilidade só é consultada para versão exata (lockfile ou `==`); intervalos de versão recebem só a verificação de pacote malicioso; o `yarn.lock` do Yarn 2 ou mais novo é lido
+- Resultados em cache de versões anteriores são descartados
+
+### Análise de Repositórios
+
+- GitLab: projetos em subgrupos, branch escolhida e arquivos com caracteres especiais no caminho são analisados
+- GitHub: a análise de uma branch baixa os arquivos da própria branch
+- Arquivo que falhou no download não fica mais em cache como limpo e é lido de novo na análise seguinte
+- Listagem incompleta, arquivos que ficaram de fora e repositórios que não puderam ser lidos aparecem nas observações, nos relatórios e no SARIF
+- Caminho local nunca é enviado ao GitHub, e pasta que não existe é recusada
+- O modo paranoico analisa também pastas geradas e de terceiros
+- O cache de análise é acessível só pelo próprio usuário e é refeito quando está danificado
+
+### CLI
+
+- Códigos de saída iguais em `ioc`, `file` e `repo`: 1 para erro ou análise incompleta, 2 para `--fail-on` e 130 para Ctrl+C
+- `repo` termina com código 1 quando um repositório não pôde ser analisado, quando arquivos ficaram de fora ou quando a listagem veio incompleta
+- `ioc` lista as linhas que não são IP nem URL, analisa as demais e termina com código 1
+- Indicadores com IP na URL, IPv6, punycode e formato defanged (`hxxp://`, `[.]`) são aceitos, e a lista de alvos pode estar em UTF-16 ou UTF-8 com BOM
+- Os caminhos do relatório e do SARIF são conferidos antes da análise
+- A CLI funciona com terminal fora de UTF-8, com a pasta pessoal somente leitura e com `settings.ini` danificado
+- Sem argumentos, a CLI mostra a ajuda; sem idioma escolhido, segue o idioma do sistema
+
+### GUI
+
+- Configurações, atualização, diálogos de análise e barra de progresso seguem o idioma escolhido
+- A aba Resultados mostra as observações da análise e os repositórios que não puderam ser lidos
+- Linhas que não são IP nem URL são listadas antes da análise, e o diálogo final avisa quando algum item não pôde ser analisado
+- Quando só o arquivo do relatório não pode ser gravado, os resultados continuam na tela
+- A barra de progresso mostra quantos repositórios ou arquivos já foram analisados
+- A janela fecha sem erro com tarefas em andamento
+- Limpar o campo de uma chave remove a chave do keyring
+- Atualização automática: no Windows, espera o programa fechar e aceita pastas com parênteses e outros caracteres especiais; no Linux e no macOS, o script passa a ser executável
+- O executável da GUI responde a `--version`
+
+### IA Local
+
+- Só endpoint local do Ollama é aceito, e os pedidos não passam por proxy do sistema
+- Falha do modelo é mostrada com o motivo em vez de ser gravada como resumo, e o relatório fica com o resumo padrão
+- O resumo informa quais repositórios e consultas falharam e é conferido contra os indicadores da análise
+- Nomes de modelo sem tag são aceitos
+- O prompt tem tamanho fixo e cada pedido usa um contexto de 8192 tokens
+
+### Relatórios e Saída
+
+- Repositório que não pôde ser analisado aparece como "Não analisado" na planilha e no PDF, em vez de limpo
+- O PDF traz as tabelas de IPs, URLs e arquivos e as observações de cada repositório
+- Alvo desconhecido no VirusTotal aparece como "Não encontrado", não como zero detecções
+- SARIF: todas as ocorrências de um segredo repetido, severidade fixa por regra e aviso quando arquivos ficaram de fora
+- O PDF é gerado mesmo com célula maior que a página e com caracteres que a fonte não tem
+- URLs com caracteres invisíveis, controles de direção de texto ou domínio em outro alfabeto recebem alerta no relatório
+
+### Releases
+
+- Cada release traz o arquivo `SHA256SUMS` com o resumo SHA-256 de cada executável
+
 ## v3.5.2 (2026-12-10)
 
 ### Detecção

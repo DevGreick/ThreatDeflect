@@ -34,7 +34,7 @@ O crates.io pode estar atrás deste repositório. Para compilar com o engine exa
 
 ```toml
 [dependencies]
-threatdeflect-core = { git = "https://github.com/DevGreick/ThreatDeflect", tag = "v3.5.2" }
+threatdeflect-core = { git = "https://github.com/DevGreick/ThreatDeflect", tag = "v3.6.0" }
 ```
 
 ```rust

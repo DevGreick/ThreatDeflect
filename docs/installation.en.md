@@ -10,6 +10,22 @@ Download the executable for your system from the [Releases](https://github.com/D
 | Linux   | `ThreatDeflect-CLI-Linux` | `chmod +x` and run |
 | macOS   | `ThreatDeflect-CLI-macOS` | See the instructions below |
 
+### Verify the download
+
+Releases newer than v3.5.2 include a `SHA256SUMS` file with the SHA-256 digest of every executable. Download it to the same folder as the executable and check it:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+On macOS use `shasum -a 256 --check --ignore-missing SHA256SUMS`. On Windows (PowerShell), compare the output of the command below with the line for your file in `SHA256SUMS`:
+
+```powershell
+(Get-FileHash .\ThreatDeflect-GUI-Windows.exe -Algorithm SHA256).Hash.ToLower()
+```
+
+A matching digest shows the file is complete and is the one published by the release build. The executables are not digitally signed.
+
 ### Windows
 
 **GUI:** download the `.exe` and double-click it.
@@ -142,7 +158,7 @@ After that, `threatdeflect` and `threatdeflect-gui` are available in the termina
 | Mode | Requirements |
 |------|--------------|
 | **Executable (Release)** | None |
-| **Source code or direct install** | Python 3.11+, Git, and the Rust toolchain |
+| **Source code or direct install** | Python 3.11+, Git, and Rust 1.88 or newer |
 | **Local AI (optional)** | Ollama installed and running |
 
 ### With `uv` (recommended)
@@ -192,9 +208,11 @@ After installing, configure at least the **VirusTotal** key:
 === "CLI"
 
     ```bash
-    threatdeflect config set virustotal YOUR_KEY
+    threatdeflect config set virustotal
     threatdeflect config show
     ```
+
+    The command asks for the key with hidden input.
 
 === "GUI"
 

@@ -10,6 +10,22 @@ Baixe o executável para o seu sistema na página de [Releases](https://github.c
 | Linux   | `ThreatDeflect-CLI-Linux` | `chmod +x` e execute |
 | macOS   | `ThreatDeflect-CLI-macOS` | Veja as instruções abaixo |
 
+### Verifique o download
+
+As versões posteriores à v3.5.2 incluem um arquivo `SHA256SUMS` com o resumo SHA-256 de cada executável. Baixe esse arquivo para a mesma pasta do executável e confira:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+No macOS use `shasum -a 256 --check --ignore-missing SHA256SUMS`. No Windows (PowerShell), compare a saída do comando abaixo com a linha do seu arquivo no `SHA256SUMS`:
+
+```powershell
+(Get-FileHash .\ThreatDeflect-GUI-Windows.exe -Algorithm SHA256).Hash.ToLower()
+```
+
+Se o resumo for igual, o arquivo está completo e é o que a compilação da versão publicou. Os executáveis não têm assinatura digital.
+
 ### Windows
 
 **GUI:** baixe o `.exe` e execute com duplo clique.
@@ -142,7 +158,7 @@ Depois, `threatdeflect` e `threatdeflect-gui` ficam disponíveis no terminal.
 | Modo | Requisitos |
 |------|-----------|
 | **Executável (Release)** | Nenhum |
-| **Código-fonte ou instalação direta** | Python 3.11+, Git e Rust toolchain |
+| **Código-fonte ou instalação direta** | Python 3.11+, Git e Rust 1.88 ou mais recente |
 | **IA local (opcional)** | Ollama instalado e em execução |
 
 ### Com `uv` (recomendado)
@@ -192,9 +208,11 @@ Depois de instalar, configure pelo menos a chave do **VirusTotal**:
 === "CLI"
 
     ```bash
-    threatdeflect config set virustotal SUA_CHAVE
+    threatdeflect config set virustotal
     threatdeflect config show
     ```
+
+    O comando pede a chave com entrada oculta.
 
 === "GUI"
 

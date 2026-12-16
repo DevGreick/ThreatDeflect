@@ -48,6 +48,8 @@ ollama pull llama3
 | `mistral` | ~4.1 GB | Fast, good for machines with fewer resources |
 | `llama3:70b` | ~40 GB | Best quality, requires a powerful GPU |
 
+Every request asks Ollama for a context window of 8,192 tokens, so that the whole prompt fits. That takes more memory than the default context of Ollama; on a machine with little RAM, prefer the smaller models.
+
 ---
 
 ## Using in CLI
@@ -65,7 +67,9 @@ threatdeflect repo https://github.com/org/repo --ai gpt-oss:20b
 threatdeflect file suspicious.exe --ai mistral
 ```
 
-The summary is automatically included in the generated Excel report.
+The summary is printed in the terminal. In `repo`, the same model also writes the "Resumo Executivo" sheet of the Excel report; in `ioc` and `file`, the report does not carry the summary.
+
+The model name may be given without a tag: `llama3` means `llama3:latest`. When the summary cannot be produced, the command prints the reason, lists the installed models, and exits with code 1 after writing the report. See [AI Summary](cli-reference.md#ai-summary).
 
 ---
 
@@ -79,22 +83,22 @@ The summary is automatically included in the generated Excel report.
 
 ## Endpoint configuration
 
-By default, Ollama runs at `http://localhost:11434/api/generate`.
-
-To change it:
+ThreatDeflect has no endpoint configured until you set one. Ollama listens on `http://localhost:11434/api/generate` by default, so set it once:
 
 === "CLI"
 
     ```bash
-    threatdeflect config set-ollama http://seu-servidor:11434/api/generate
+    threatdeflect config set-ollama http://localhost:11434/api/generate
     ```
 
 === "GUI"
 
     1. Open **Settings**
     2. Go to the **Ollama** tab
-    3. Change the endpoint
+    3. Fill in the endpoint
     4. Click **Test Connection** to verify
+
+The endpoint must be on your own machine: only `localhost`, `127.0.0.1`, and `::1` are accepted, and `config set-ollama` refuses any other host. If your Ollama listens on another port, change only the port. Requests to the local endpoint do not go through the proxy set in `HTTP_PROXY` or `HTTPS_PROXY` and do not follow redirects.
 
 ---
 
@@ -114,6 +118,10 @@ If it returns `null`, the model may be corrupted:
 ollama rm llama3:8b
 ollama pull llama3:8b
 ```
+
+### "Ollama refused the request"
+
+When Ollama itself reports an error, such as a model that does not fit in memory, no summary is produced. The CLI prints `AI summary not generated: Ollama refused the request. Reason:` followed by the message from Ollama and ends with exit code 1, and the report keeps the built-in summary. The GUI shows the same reason instead of a summary. Fix the cause reported in the message and ask for the summary again.
 
 ### Ollama is not running
 

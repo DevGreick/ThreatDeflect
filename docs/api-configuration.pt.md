@@ -48,13 +48,15 @@
 
 ### URLHaus
 
-1. Registre-se em [urlhaus.abuse.ch](https://urlhaus.abuse.ch)
-2. A API é gratuita e sem limite
+1. Crie uma conta em [auth.abuse.ch](https://auth.abuse.ch) e copie a sua **Auth-Key** gratuita
+2. Salve a chave no serviço `urlhaus`
 
 ### MalwareBazaar
 
-1. API gratuita em [bazaar.abuse.ch](https://bazaar.abuse.ch)
-2. Não requer autenticação para consultas por hash
+1. Use a mesma **Auth-Key** de [auth.abuse.ch](https://auth.abuse.ch)
+2. Salve a chave no serviço `malwarebazaar`: cada serviço guarda a sua cópia
+
+Sem a chave, a consulta naquele serviço é pulada.
 
 ---
 
@@ -63,19 +65,23 @@
 === "CLI"
 
     ```bash
-    threatdeflect config set virustotal SUA_CHAVE
-    threatdeflect config set github SEU_TOKEN
-    threatdeflect config set abuseipdb SUA_CHAVE
-    threatdeflect config set shodan SUA_CHAVE
+    threatdeflect config set virustotal
+    threatdeflect config set github
+    threatdeflect config set abuseipdb
+    threatdeflect config set shodan
     threatdeflect config show
     ```
+
+    Cada comando pede a chave com entrada oculta, então ela não fica no histórico do shell.
 
 === "GUI"
 
     1. Clique em **Configurações** no canto superior direito
     2. Navegue até a aba **Chaves de API**
     3. Cole cada chave no campo correspondente
-    4. As chaves são salvas automaticamente
+    4. Clique em **Salvar e Fechar**
+
+    Limpar um campo e salvar remove aquela chave do keyring.
 
 ---
 
@@ -89,14 +95,34 @@ As chaves são armazenadas no keyring do sistema operacional:
 | macOS | Keychain |
 | Linux | Secret Service (GNOME Keyring, KWallet) |
 
-As chaves nunca são salvas em arquivos de texto ou variáveis de ambiente.
+As chaves nunca são salvas em arquivos de texto.
+
+Uma chave também pode vir de uma variável de ambiente `THREATDEFLECT_*`, que tem prioridade sobre o keyring. É o caminho indicado para CI e containers; os nomes estão em [Variáveis de ambiente](cli-reference.md#variaveis-de-ambiente). Uma chave informada assim não é mostrada nem copiada em **Configurações**: o campo só mostra um aviso com o nome da variável.
+
+---
+
+## Limites do GitHub e do GitLab
+
+Repositórios remotos são lidos pela API, então vale o limite de requisições do host. Um token aumenta esse limite.
+
+- Um download que falha é tentado até 3 vezes, e o tempo de espera pedido pelo host é respeitado até 30 segundos.
+- Quando o host informa que o limite acabou, os arquivos restantes não são pedidos. Eles também não são salvos no cache, então a próxima análise lê esses arquivos de novo.
+- O resultado traz uma nota com o número de arquivos que não puderam ser baixados.
 
 ---
 
 ## Cache
 
-O ThreatDeflect usa cache SQLite para evitar consultas repetidas as APIs. O cache e armazenado na subpasta `.threatdeflect_cache/` no diretório do executável.
+O ThreatDeflect mantém um cache SQLite dos resultados da análise de repositórios, com um banco por repositório. Quando o mesmo repositório é analisado de novo, os arquivos que não mudaram não são baixados nem analisados outra vez, o que preserva sua cota de requisições e acelera análises recorrentes. As consultas de IOCs e de arquivos não usam cache.
 
-Isso preserva sua cota de requisições e acelera análises recorrentes.
+O cache fica na pasta `.threatdeflect_cache/` dentro do diretório de configuração:
 
-Para limpar o cache na GUI, use o botão **Limpar** na aba de IOCs.
+| Sistema | Local |
+|---------|-------|
+| Windows | `%APPDATA%\ThreatDeflect\.threatdeflect_cache\` |
+| macOS | `~/Library/Application Support/ThreatDeflect/.threatdeflect_cache/` |
+| Linux | `~/.config/ThreatDeflect/.threatdeflect_cache/` |
+
+A pasta é privada do seu usuário, e um arquivo de cache danificado é refeito sozinho.
+
+Para limpar o cache na GUI, abra **Configurações**, vá até a aba **Geral** e clique em **Limpar Cache de Análise**. Na CLI, `threatdeflect config reset` remove o cache junto com as chaves salvas, as configurações e o log.

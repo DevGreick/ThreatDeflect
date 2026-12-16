@@ -6,7 +6,7 @@
 threatdeflect-gui
 ```
 
-Pelo código-fonte, use `uv run threatdeflect-gui`.
+Pelo código-fonte, use `uv run threatdeflect-gui`. Com `--version` ou `-V`, o programa mostra a versão instalada e sai sem abrir a janela.
 
 Na primeira execução, a tela **Bem-vindo ao ThreatDeflect** pede a chave do VirusTotal (obrigatória), o token do GitHub (recomendado) e o endpoint do Ollama (opcional). Dá para pular e configurar depois.
 
@@ -40,6 +40,8 @@ https://some-random-domain.net/path
 8.8.8.8
 ```
 
+Os indicadores podem ser colados do jeito que os relatórios de ameaças escrevem, como `hxxp://evil[.]com` ou `1.2.3[.]4`. Um endereço com porta, como `203.0.113.7:8080`, é consultado como o IP. Linhas que não são um IP, uma URL ou um domínio válido aparecem em um diálogo **Entradas inválidas** antes de a análise começar, são registradas no log e ficam de fora; as válidas são analisadas. As formas aceitas estão na [referência da CLI](cli-reference.md#threatdeflect-ioc).
+
 As APIs são consultadas em paralelo e o resultado sai num relatório Excel.
 
 ### Verificação de arquivos
@@ -61,6 +63,8 @@ https://github.com/org/repo
 /home/usuario/projetos/api
 ```
 
+Um endereço do GitHub pode apontar para uma branch ou uma pasta (`.../tree/BRANCH/PASTA`), e um do GitLab para um projeto dentro de subgrupos ou para uma branch (`.../-/tree/BRANCH`). As formas aceitas estão em [Alvos](cli-reference.md#alvos).
+
 Durante a análise, o status muda para **ANALISANDO** e o botão **Cancelar** interrompe a varredura.
 
 !!! info "Sem clone"
@@ -76,7 +80,17 @@ Cada achado recebe uma nota de confiança de 0 a 1, calculada pelo contexto: arq
 | De 0,30 a 0,60 | Fica em revisão: aba "Repo - Revisão" do Excel e contador **EM REVISÃO** |
 | Abaixo de 0,30 | É descartado |
 
-Marque **Modo paranoico**, na aba **Análise de Repositórios**, para tratar a faixa de revisão como achado. A cobertura aumenta, e o falso positivo também. O modo também desconsidera o `.threatdeflectignore` do repositório e, em pasta local, o `.gitignore`: em código de terceiros, esses arquivos podem ter sido escritos para esconder alguma coisa. Fora dele, o log avisa quantos arquivos e achados essas exclusões esconderam. Use em auditorias pontuais, como suspeita de vazamento, repositório antigo ou código de terceiros, e deixe desligado no CI do dia a dia. Na CLI, o mesmo efeito vem do `--paranoid` (ou `-p`), descrito em [Confiança dos achados](cli-reference.md#confianca-dos-achados).
+Marque **Modo paranoico**, na aba **Análise de Repositórios**, para ampliar a análise de três formas:
+
+- A faixa de revisão é tratada como achado. A cobertura aumenta, e o falso positivo também
+- Pastas de build e de terceiros, como `dist/`, `build/` e `vendor/`, e arquivos com nome de biblioteca conhecida (`jquery.js`, `*.min.js`) são analisados
+- As exclusões do próprio repositório são desconsideradas: o `.threatdeflectignore`, o `.gitignore` de uma pasta local e os marcadores de supressão escritos no código, como `nosec` ou `gitleaks:allow`. Em código de terceiros, eles podem ter sido escritos para esconder alguma coisa
+
+Dependências instaladas e caches, como `node_modules/`, `site-packages/` e ambientes virtuais, ficam de fora em qualquer modo.
+
+Fora do modo paranoico, o resultado traz uma nota para tudo que ficou de fora, com a quantidade de arquivos ou achados e o motivo. As notas ficam na coluna **Observações** da aba `Repo - Resumo`. As regras estão em [O que é analisado](rules-engine.md#o-que-e-analisado).
+
+Use o modo paranoico em auditorias pontuais, como suspeita de vazamento, repositório antigo ou código de terceiros, e deixe desligado no CI do dia a dia. Na CLI, o mesmo efeito vem do `--paranoid` (ou `-p`), descrito em [Confiança dos achados](cli-reference.md#confianca-dos-achados).
 
 ### Modo offline
 
@@ -96,8 +110,51 @@ Ao fim da análise de repositórios, a aba **Resultados** abre sozinha.
 - **Contadores** por severidade (CRITICAL, HIGH, MEDIUM, LOW), itens **EM REVISÃO** e **ARQUIVOS** analisados
 - **Tabela** ordenada por severidade, com tipo, local (arquivo e linha), evidência mascarada e confiança
 - Passe o mouse sobre o tipo para ver a descrição do achado
+- **Observações da análise** em uma caixa acima da tabela, sempre que algo ficou fora da análise. São as mesmas notas que a CLI mostra
 
 A tabela mostra até 1.000 linhas. O relatório Excel traz a lista completa, com os itens em revisão numa aba separada.
+
+Enquanto vários repositórios ou arquivos são analisados, a barra de progresso mostra quantos já foram feitos do total. Se a análise termina e só o arquivo do relatório não pode ser gravado, o diálogo **Relatório não gravado** avisa e os resultados continuam na tela.
+
+Quando um repositório não pode ser lido (endereço errado, repositório privado sem token, limite de requisições ou falha de rede) ou não tem arquivo para analisar, a aba mostra **NENHUM ARQUIVO ANALISADO** em âmbar, com o repositório e o motivo. Se outros repositórios da mesma análise tiverem achados, a lista dos que não foram lidos aparece acima da tabela. O aviso final informa que o relatório foi salvo, mas que nenhum arquivo foi analisado nessa quantidade de repositórios. Zero achados em um repositório que não foi lido não quer dizer que ele está limpo.
+
+---
+
+## Relatórios
+
+Toda análise salva uma planilha Excel. As abas dependem do que foi analisado:
+
+| Aba | Conteúdo |
+|-----|----------|
+| `Resumo Executivo` | O resumo da IA, quando pedido em uma análise de repositórios |
+| `Avisos de Segurança` | Endereços que usam disfarce visual. Só existe quando há algum |
+| `Repo - Resumo` | Uma linha por repositório: nota de risco, achados por severidade, itens em revisão, arquivos analisados e ignorados e as notas da análise |
+| `Repo - Achados` | Achados reportados, com arquivo, linha, evidência mascarada e confiança |
+| `Repo - Revisão` | Itens da faixa de revisão, com o motivo |
+| `Repo - Dependências` | Pacotes lidos dos arquivos de dependências |
+| `Repo - IOCs Extraídos` | URLs encontradas no código, com as detecções do VirusTotal |
+| `Relatório de IPs` | Resultado de cada IP |
+| `Relatório de URLs` | Resultado de cada URL e domínio |
+| `Relatório de Arquivos` | Resultado de cada hash de arquivo |
+
+A nota de risco de um repositório vai de 0 a 100 e tem as mesmas cores na planilha e no PDF:
+
+| Nota | Faixa |
+|------|-------|
+| Acima de 90 | CRITICAL |
+| Acima de 70 | HIGH |
+| Acima de 40 | MEDIUM |
+| 40 ou menos | LOW |
+
+A aba `Avisos de Segurança` informa o tipo de disfarce visual encontrado em cada endereço:
+
+| Alerta | Significado |
+|--------|-------------|
+| `RTLO` | Caracteres de controle de direção do texto, que fazem um nome ser lido diferente do que ele é |
+| `Caractere invisível` | Caracteres de largura zero escondidos no texto |
+| `Punycode/Cyrillic` | Host escrito em Punycode (`xn--`) ou com letras de outro alfabeto. Só o host é conferido, não o resto do endereço |
+
+O PDF usa uma fonte embutida. Caracteres que ela não desenha, como os de chinês, japonês, coreano e das escritas da Índia, aparecem como códigos do tipo `\u6587`. A planilha Excel mostra esses caracteres como foram escritos.
 
 ---
 

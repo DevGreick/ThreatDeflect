@@ -1,10 +1,154 @@
 # Changelog
 
+## v3.5.2 (2026-12-10)
+
+### Detecção
+
+- Chaves privadas OpenSSH sem senha (formato padrão do `ssh-keygen`) e chaves Ed25519 em PEM são detectadas
+- Em pastas locais, chaves privadas são procuradas também em arquivos de qualquer nome, como `.ssh/*.keys` e backups
+- Segredos escondidos em até 3 camadas de base64 são reportados pela regra do próprio segredo, com o valor mascarado
+- Valores em base64 sem aspas (`CHAVE=valor` em `.env`, `.properties` e scripts) são decodificados
+- Segredos decodificados de hex e de arrays de char codes não aparecem mais em texto claro no relatório
+- Webhooks do Slack e do Discord são tratados como segredo, inclusive quando escondidos em base64
+- Nova regra **Token in URL**: token ou senha em parâmetro de URL (`?token=`, `&auth=`), inclusive em comentários
+- **Generic API Key** reconhece `key`, `secret` e `token` sozinhos ou compostos (`newKey`, `CHALLENGE_KEY`), também em JSON, e ignora nomes que não guardam segredo (`public_key`, `cache_key`, `NextToken`)
+- Valores do campo `data` de Secrets do Kubernetes são decodificados e analisados; SealedSecrets e ConfigMaps não geram alerta
+- `Dockerfile.web`, `Containerfile` e outras variantes são analisados
+- O mesmo segredo repetido em vários arquivos vira um achado só, com todas as ocorrências
+- Arquivos de apoio a testes (`testing_utils.py`, `testutil.go`) recebem o peso de arquivo de teste
+- Resultados em cache de versões anteriores são descartados
+
+### Código de Terceiros
+
+- Em pastas locais, só arquivos comuns dentro da pasta são lidos; links simbólicos e arquivos especiais ficam de fora
+- Novo modo offline (`--offline` na CLI, caixa "Modo offline" na GUI): dependências e URLs não são enviadas ao OSV, ao VirusTotal e ao URLhaus
+- O modo paranoico desconsidera o `.threatdeflectignore` do repositório e, em pastas locais, o `.gitignore`; fora dele, o log informa quantos arquivos e achados essas exclusões esconderam
+- Arquivos com nome fora do UTF-8 são analisados
+- Arquivos com linhas enormes não travam mais a análise
+
+### Relatórios e Saída
+
+- Nomes de arquivo e textos do repositório não viram fórmula nem link no Excel, nem formatação no PDF
+- A CLI mostra caracteres de controle vindos do repositório como texto, sem repassá-los ao terminal
+- O cache não mistura mais resultados do modo normal e do paranoico
+
+### IA Local
+
+- A IA não descarta mais itens: o que ela julga falso positivo vai para a revisão, com o motivo
+- O texto que vem do repositório chega à IA marcado como dado, sem quebra de linha e com tamanho limitado
+
+---
+
+## v3.5.1 (2026-12-10)
+
+### Remoção de Dados
+
+- Novo comando `threatdeflect config reset`, para rodar antes de desinstalar: apaga as chaves de API do keyring, as configurações, o cache e o log; `--yes` (`-y`) pula a confirmação
+- O botão "Remover Chaves e Dados" na aba Geral das configurações faz a mesma limpeza pela GUI e fecha o programa
+- Os relatórios gerados não são apagados; chaves vindas de `THREATDEFLECT_*_API_KEY` continuam no ambiente, e o `config reset` avisa quais estão definidas
+
+### Chaves de API
+
+- O botão "Testar" ao lado de cada chave nas configurações confere se o serviço aceita a chave digitada; no VirusTotal, mostra também a cota do dia
+- A barra de status voltou a mostrar a cota diária do VirusTotal, que aparecia como 0/0
+- Chave recusada pelo serviço aparece como "chave recusada" na hora, sem novas tentativas
+- Token do GitLab recusado não aparece mais como projeto não encontrado
+
+### Cancelamento
+
+- O botão Cancelar interrompe a análise na hora e não salva relatório nem cache parcial
+- Fechar a janela durante uma análise não derruba mais o programa
+- Ctrl+C na CLI encerra na hora, mesmo com a rede lenta
+
+---
+
+## v3.4.0 (2026-12-09)
+
+### Precisão
+
+- Cada achado recebe uma nota de confiança de 0 a 1, calculada pelo contexto (arquivo de teste ou de exemplo, valor com cara de placeholder, entropia, nome da variável) e pela validação estrutural do segredo
+- Com 0,60 ou mais vira achado; de 0,30 a 0,60 fica em revisão, na aba "Repo - Revisão" do Excel e no contador "EM REVISÃO" da GUI; abaixo de 0,30 é descartado
+- Resultados idênticos entre execuções
+- 13 regras de detecção novas, 61 no total
+
+### Modo Paranoico
+
+- `--paranoid` (`-p`) na CLI e a caixa "Modo paranoico" na GUI tratam a faixa de revisão (0,30 a 0,60) como achado: mais cobertura, e também mais falso positivo. Feito para auditorias pontuais, não para o CI do dia a dia
+
+### Repositórios
+
+- Varredura de pastas locais pela CLI e pela GUI
+- Um arquivo `.threatdeflectignore` na raiz do repositório ou da pasta define caminhos a ignorar
+- `--fail-on` encerra com código 2 quando há achado da severidade informada ou maior
+- `--sarif` gera saída SARIF 2.1.0 para o GitHub Code Scanning
+
+### Interface
+
+- Nova interface escura com status ao vivo, tabela de resultados e contadores por severidade
+- Textos que estavam fixos em português seguem o idioma escolhido
+
+### Relatórios
+
+- Relatórios XLSX e PDF reformulados e tabela de resumo na CLI
+
+### Configuração
+
+- Chaves de API também podem vir das variáveis de ambiente `THREATDEFLECT_*_API_KEY`, com prioridade sobre o keyring
+- A CLI e a GUI não quebram mais quando o keyring do sistema está indisponível
+- Instalação direta com `uv tool install git+https://github.com/DevGreick/ThreatDeflect`
+
+---
+
+## v3.3.0 (2026-04-01)
+
+### Precisão
+
+- Consultas ao OSV incluem a versão do pacote, reduzindo falsos positivos em dependências
+- Malware (`MAL-*`) fica separado de vulnerabilidades conhecidas (GHSA/CVE) nos achados de dependências
+- Corrigida a contagem de detecções do VirusTotal, que aparecia como N/A em todos os relatórios
+- IOCs de domínios comuns de hospedagem, registros de pacotes e documentação são filtrados
+
+### Relatórios
+
+- Resumo por IA bilíngue (pt_br / en_us), conforme o idioma configurado
+- Resumo executivo em PDF com layout estruturado e cores por severidade
+- URLs de repositórios no Excel são clicáveis
+
+### Engine
+
+- Parsers de lock files extraem a versão dos pacotes (`package-lock.json`, `Cargo.lock`, `Pipfile.lock`, `composer.lock`)
+- A deduplicação de dependências trata o formato com versão
+
+---
+
+## v3.2.1 (2026-03-31)
+
+### Segurança
+
+- Múltiplas correções de hardening; recomendamos atualizar para esta versão
+
+### Detecção
+
+- Cobertura de hooks do NPM ampliada para lifecycle scripts perigosos
+- Detecção de conteúdo remoto enviado por pipe para um shell em scripts do NPM
+- Supply chain: leitura de lock files (`package-lock.json`, `yarn.lock`, `Pipfile.lock`, `Cargo.lock`, `go.sum`, `Gemfile.lock`, `composer.lock`)
+
+### Usabilidade
+
+- `--version` na CLI
+- Prompt interativo para chaves de API
+- Validação de URL no `set-ollama`
+- Assistente de primeira execução na GUI
+- Tooltips nos campos de entrada
+- Mensagens de erro que indicam o próximo passo
+
+---
+
 ## v3.2.0 (2026-03-22)
 
 ### Crate Rust Publicada
 
-- Detection engine extraido para crate independente [`threatdeflect-core`](https://crates.io/crates/threatdeflect-core) no crates.io
+- Detection engine extraído para crate independente [`threatdeflect-core`](https://crates.io/crates/threatdeflect-core) no crates.io
 - Cargo workspace com dois crates: `threatdeflect-core` (lib pura) e `rust_core` (wrapper PyO3)
 - Qualquer projeto Rust pode usar o detection engine sem depender do Python
 
@@ -31,7 +175,7 @@
 ### Segurança de Memória
 
 - `zeroize` no `Drop` de `Finding` e `Ioc` (secrets limpos da memória)
-- `serde(deny_unknown_fields)` em todos os tipos deserializaveis
+- `serde(deny_unknown_fields)` em todos os tipos desserializáveis
 - `finding_type` agora usa o ID real da regra em vez de "Suspicious Command" genérico
 
 ### Documentação
@@ -51,7 +195,7 @@ As regras de detecção (`rules.yaml`) foram completamente reescritas com foco e
 - Novas regras: AWS Secret Key, Telegram Bot Token, Discord Bot Token, Stripe, Firebase, Azure Storage, DigitalOcean, Supabase, SendGrid, Mailgun, Datadog, NPM Auth Token, PyPI Token, Database Connection String
 - Novas regras de ataque: Discord Webhook, Slack Webhook, Cloud Metadata SSRF, Crypto Mining, JNDI Injection, Encoded Payload Execution, Docker Socket Mount, SSH Key Injection, Crontab Injection, Sensitive File Access, GCP Service Account Key, Tunnel Service URL, Unsafe Deserialization
 - Regras como JWT, Heroku e comandos suspeitos agora exigem contexto
-- 93 diretórios ignorados, 148 arquivos ignorados, 60 nomes sensiveis
+- 93 diretórios ignorados, 148 arquivos ignorados, 60 nomes sensíveis
 
 ### CLI Completo e Bilíngue
 
@@ -91,7 +235,7 @@ As regras de detecção (`rules.yaml`) foram completamente reescritas com foco e
 ## v2.0.0
 
 - Reescrita completa da ferramenta
-- Adição de analise de repositórios
+- Adição de análise de repositórios
 - Múltiplas fontes de inteligência (VirusTotal, AbuseIPDB, Shodan, URLHaus, MalwareBazaar)
 
 ---
@@ -99,4 +243,4 @@ As regras de detecção (`rules.yaml`) foram completamente reescritas com foco e
 ## v1.0.0
 
 - Release inicial
-- Analise básica de IOCs via VirusTotal
+- Análise básica de IOCs via VirusTotal

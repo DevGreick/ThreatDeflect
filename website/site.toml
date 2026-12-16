@@ -24,7 +24,7 @@ jobs:
       - run: pipx install git+https://github.com/DevGreick/ThreatDeflect
       - run: threatdeflect repo . --fail-on high --sarif threatdeflect.sarif
       - uses: github/codeql-action/upload-sarif@v4
-        if: always()
+        if: ${{ always() && hashFiles('threatdeflect.sarif') != '' }}
         with:
           sarif_file: threatdeflect.sarif
 """
@@ -236,7 +236,7 @@ uninstall_anchor = "desinstalacao"
 tag = "Módulo 01"
 title = "Repositórios"
 summary = "GitHub, GitLab e pastas locais."
-points = ["61 regras: segredos, backdoors, reverse shells, crypto miners, SSRF", "Dependências maliciosas e IOCs escondidos no código", "`.threatdeflectignore` para pular o que não interessa"]
+points = ["68 regras: segredos, backdoors, reverse shells, crypto miners, SSRF", "Dependências maliciosas e IOCs escondidos no código", "`.threatdeflectignore` para pular o que não interessa"]
 
 [[landing.pt.fronts]]
 tag = "Módulo 02"
@@ -321,7 +321,7 @@ uninstall_anchor = "uninstall"
 tag = "Module 01"
 title = "Repositories"
 summary = "GitHub, GitLab, and local folders."
-points = ["61 rules: secrets, backdoors, reverse shells, crypto miners, SSRF", "Malicious dependencies and IOCs hidden in the code", "`.threatdeflectignore` to skip what does not matter"]
+points = ["68 rules: secrets, backdoors, reverse shells, crypto miners, SSRF", "Malicious dependencies and IOCs hidden in the code", "`.threatdeflectignore` to skip what does not matter"]
 
 [[landing.en.fronts]]
 tag = "Module 02"

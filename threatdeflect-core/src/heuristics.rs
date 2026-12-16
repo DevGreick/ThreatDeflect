@@ -57,17 +57,19 @@ const PLACEHOLDER_FRAGMENTS: &[&str] = &[
     "xxxx",
     "****",
     "....",
-    "<",
-    ">",
     "${",
     "{{",
 ];
 
 const PLACEHOLDER_TOKENS: &[&str] = &[
-    "test", "tests", "demo", "foo", "bar", "baz", "qux", "abc", "abcd", "abcdef", "key", "token",
-    "secret", "password", "pass", "value", "string", "null", "none", "undefined", "true", "false",
-    "default", "dev", "local", "sandbox", "staging",
+    "test", "tests", "demo", "foo", "bar", "baz", "qux", "abc", "abcd", "abcdef", "value", "string",
+    "null", "none", "undefined", "true", "false", "default", "dev", "local", "sandbox", "staging",
 ];
+
+const SECRET_NOUN_TOKENS: &[&str] = &["key", "token", "secret", "password", "pass"];
+
+const STRONG_REMAINDER_LENGTH: usize = 16;
+const CRYPT_ID_MAX_LENGTH: usize = 16;
 
 const VARIABLE_MARKERS: &[&str] = &[
     "${", "$(", "{{", "#{", "%(", "%s", "%d", "{0}", "{}", "process.env", "os.environ",
@@ -103,6 +105,14 @@ const NON_SECRET_NAME_QUALIFIERS: &[&str] = &[
 
 const NON_SECRET_TOKEN_QUALIFIERS: &[&str] = &["client"];
 
+const ANYWHERE_NON_SECRET_QUALIFIERS: &[&str] = &[
+    "public", "pub", "publishable", "test", "mock", "fake", "dummy", "example", "sample", "demo",
+];
+
+const SECRET_NAME_QUALIFIERS: &[&str] = &[
+    "secret", "api", "access", "auth", "signing", "encryption", "private", "master",
+];
+
 const PUBLIC_VALUE_PREFIXES: &[&str] = &["pk_live_", "pk_test_"];
 
 pub fn is_secret_name(name: &str) -> bool {
@@ -113,10 +123,19 @@ pub fn is_secret_name(name: &str) -> bool {
     if !SECRET_NAME_NOUNS.contains(&last.as_str()) {
         return false;
     }
-    !qualifiers.iter().any(|q| {
-        NON_SECRET_NAME_QUALIFIERS.contains(&q.as_str())
-            || (last == "token" && NON_SECRET_TOKEN_QUALIFIERS.contains(&q.as_str()))
-    })
+    if qualifiers.iter().any(|q| ANYWHERE_NON_SECRET_QUALIFIERS.contains(&q.as_str())) {
+        return false;
+    }
+    let Some(previous) = qualifiers.last() else {
+        return true;
+    };
+    if last == "token" && NON_SECRET_TOKEN_QUALIFIERS.contains(&previous.as_str()) {
+        return false;
+    }
+    if SECRET_NAME_QUALIFIERS.contains(&previous.as_str()) || last.contains("secret") {
+        return true;
+    }
+    !NON_SECRET_NAME_QUALIFIERS.contains(&previous.as_str())
 }
 
 pub fn assigned_name(matched: &str) -> &str {
@@ -151,9 +170,19 @@ fn camel_segments(value: &[u8]) -> Vec<(&[u8], &[u8])> {
     segments
 }
 
+const MAX_PHRASE_DIGIT_GROUPS: usize = 2;
+
 pub fn is_identifier_phrase(value: &str) -> bool {
     let bytes = value.as_bytes();
     if !bytes.iter().all(u8::is_ascii_alphanumeric) {
+        return false;
+    }
+    let digit_groups = bytes
+        .iter()
+        .enumerate()
+        .filter(|(index, byte)| byte.is_ascii_digit() && (*index == 0 || !bytes[index - 1].is_ascii_digit()))
+        .count();
+    if digit_groups > MAX_PHRASE_DIGIT_GROUPS {
         return false;
     }
     let segments = camel_segments(bytes);
@@ -170,9 +199,51 @@ pub fn is_identifier_phrase(value: &str) -> bool {
     words.len() >= 3 && letters >= 8 && word_letters * 10 >= letters * 8
 }
 
+const COMMENT_OPENERS: &[&str] = &["<!--", "//", "/*", "--", "#", ";", "*", "%"];
+
+fn contains_ignore_case(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.len() >= needle.len() && haystack.windows(needle.len()).any(|window| window.eq_ignore_ascii_case(needle))
+}
+
+fn marker_in_comment(lower: &str, marker: &str) -> bool {
+    let mut from = 0;
+    while let Some(offset) = lower.get(from..).and_then(|rest| rest.find(marker)) {
+        let start = from + offset;
+        let end = start + marker.len();
+        from = end;
+        let bounded = !lower
+            .get(end..)
+            .and_then(|rest| rest.chars().next())
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !bounded {
+            continue;
+        }
+        let before = lower.get(..start).unwrap_or("").trim_end();
+        let Some(opener) = COMMENT_OPENERS.iter().find(|opener| before.ends_with(*opener)) else {
+            continue;
+        };
+        let lead = before.get(..before.len() - opener.len()).unwrap_or("");
+        let anchored = lead
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | ',' | ')' | '}' | ']' | '"' | '\'' | '`'));
+        if anchored {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn has_suppression_marker(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    if !contains_ignore_case(bytes, b"nosec")
+        && !contains_ignore_case(bytes, b"allow")
+        && !contains_ignore_case(bytes, b"ignore")
+    {
+        return false;
+    }
     let lower = line.to_ascii_lowercase();
-    SUPPRESSION_MARKERS.iter().any(|marker| lower.contains(marker))
+    SUPPRESSION_MARKERS.iter().any(|marker| marker_in_comment(&lower, marker))
 }
 
 pub fn extract_assigned_value(matched: &str) -> &str {
@@ -187,9 +258,41 @@ pub fn extract_assigned_value(matched: &str) -> &str {
         .trim_matches(|c: char| c == '"' || c == '\'' || c == '`' || c == ',' || c == ';')
 }
 
+fn is_dollar_reference(rest: &str) -> bool {
+    let bytes = rest.as_bytes();
+    let Some(first) = bytes.first() else {
+        return false;
+    };
+    if matches!(first, b'{' | b'(') || bytes.iter().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    let crypt_end = bytes
+        .iter()
+        .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+        .unwrap_or(bytes.len());
+    if crypt_end > 0 && crypt_end <= CRYPT_ID_MAX_LENGTH && bytes.get(crypt_end) == Some(&b'$') {
+        return true;
+    }
+    if !(first.is_ascii_alphabetic() || *first == b'_') {
+        return false;
+    }
+    let name_end = bytes
+        .iter()
+        .position(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
+        .unwrap_or(bytes.len());
+    match bytes.get(name_end) {
+        None | Some(b'.' | b':' | b'[') => true,
+        Some(b'-') => bytes.get(name_end + 1) == Some(&b'>'),
+        _ => false,
+    }
+}
+
 pub fn is_variable_reference(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
-    if lower.starts_with('$') || lower.starts_with('%') && lower.ends_with('%') {
+    if lower.strip_prefix('$').is_some_and(is_dollar_reference) {
+        return true;
+    }
+    if lower.len() > 2 && lower.starts_with('%') && lower.ends_with('%') {
         return true;
     }
     VARIABLE_MARKERS.iter().any(|marker| lower.contains(marker))
@@ -264,19 +367,52 @@ pub fn unique_char_count(value: &str) -> usize {
     seen.len()
 }
 
+fn has_angle_placeholder(value: &str) -> bool {
+    if value.len() > 1 && value.starts_with('<') && value.ends_with('>') {
+        return true;
+    }
+    let bytes = value.as_bytes();
+    let mut from = 0;
+    while let Some(offset) = value.get(from..).and_then(|rest| rest.find('<')) {
+        let start = from + offset + 1;
+        let mut end = start;
+        while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b' ' | b'_' | b'-')) {
+            end += 1;
+        }
+        if end > start && bytes[start].is_ascii_alphabetic() && bytes.get(end) == Some(&b'>') {
+            return true;
+        }
+        from = start;
+    }
+    false
+}
+
+fn has_strong_remainder(tokens: &[String]) -> bool {
+    let remainder: String = tokens
+        .iter()
+        .filter(|token| !SECRET_NOUN_TOKENS.contains(&token.as_str()))
+        .map(String::as_str)
+        .collect();
+    remainder.len() >= STRONG_REMAINDER_LENGTH
+        && remainder.bytes().any(|b| b.is_ascii_digit())
+        && remainder.bytes().any(|b| b.is_ascii_alphabetic())
+        && unique_char_count(&remainder) >= 8
+}
+
 pub fn is_placeholder_value(value: &str) -> bool {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return true;
     }
     let lower = trimmed.to_ascii_lowercase();
-    if PLACEHOLDER_FRAGMENTS.iter().any(|fragment| lower.contains(fragment)) {
+    if PLACEHOLDER_FRAGMENTS.iter().any(|fragment| lower.contains(fragment)) || has_angle_placeholder(trimmed) {
         return true;
     }
-    if split_tokens(trimmed)
-        .iter()
-        .any(|token| PLACEHOLDER_TOKENS.contains(&token.as_str()))
-    {
+    let tokens = split_tokens(trimmed);
+    if tokens.iter().any(|token| PLACEHOLDER_TOKENS.contains(&token.as_str())) {
+        return true;
+    }
+    if tokens.iter().any(|token| SECRET_NOUN_TOKENS.contains(&token.as_str())) && !has_strong_remainder(&tokens) {
         return true;
     }
     if longest_repeated_run(trimmed) >= 5 || longest_sequential_run(trimmed) >= 6 {
@@ -409,10 +545,29 @@ pub struct UrlCredentials<'a> {
 
 pub fn parse_url_credentials(url: &str) -> Option<UrlCredentials<'_>> {
     let (_, rest) = url.split_once("://")?;
-    let at = rest.find('@')?;
+    let boundary = rest
+        .find(|c: char| c == '?' || c == '#' || c.is_whitespace() || c == '"' || c == '\'')
+        .unwrap_or(rest.len());
+    let head = rest.get(..boundary)?;
+    let authority_end = head.find('/').unwrap_or(head.len());
+    let at = match head.get(..authority_end)?.rfind('@') {
+        Some(index) => index,
+        None => {
+            let index = head.rfind('@')?;
+            let secret = head.get(..index)?.split_once(':')?.1;
+            let leading = secret.split('/').next().unwrap_or("");
+            if leading.is_empty() || leading.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            index
+        }
+    };
     let (userinfo, after) = rest.split_at(at);
     let (user, password) = userinfo.split_once(':')?;
-    let host_part = &after[1..];
+    if user.contains('/') {
+        return None;
+    }
+    let host_part = after.get(1..)?;
     let host_end = host_part
         .find(|c: char| c == ':' || c == '/' || c == '?' || c == '#' || c.is_whitespace() || c == '"' || c == '\'')
         .unwrap_or(host_part.len());
@@ -461,6 +616,49 @@ pub fn is_minified_line(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secret_names_follow_the_closest_qualifier() {
+        for name in [
+            "OBJECT_STORAGE_SECRET_KEY", "FILE_ENCRYPTION_KEY", "MESSAGE_SIGNING_KEY", "PAGE_ACCESS_TOKEN",
+            "CSRF_SECRET", "client_access_token", "STORAGE_ACCOUNT_KEY", "apiKey",
+        ] {
+            assert!(is_secret_name(name), "{name}");
+        }
+        for name in [
+            "cache_key", "storage_key", "primary_key", "next_page_token", "csrf_token", "client_token",
+            "public_api_key", "test_api_key", "sort_key",
+        ] {
+            assert!(!is_secret_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn dollar_values_need_a_variable_shape() {
+        for value in [
+            "$DB_PASSWORD", "${DB_PASSWORD}", "$(cat /run/secrets/db)", "$env:DB_PASSWORD", "$config['password']",
+            "$this->password", "$1", "$2b$12$abcdefghijklmnopqrstuv", "$argon2id$v=19$m=65536", "%DB_PASSWORD%",
+        ] {
+            assert!(is_variable_reference(value), "{value}");
+        }
+        for value in [concat!("$k3J9xQ2m", "!Z8vB7nL4"), concat!("$9fQ2", "#mZ8vB7nL4pW6")] {
+            assert!(!is_variable_reference(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn angle_brackets_only_mark_named_slots() {
+        assert!(is_placeholder_value("<your-password>"));
+        assert!(is_placeholder_value("Bearer <token>"));
+        assert!(!is_placeholder_value(concat!("k3J9xQ2m", ">Z8vB7nL4", "<pW6tR1yH5")));
+    }
+
+    #[test]
+    fn secret_nouns_do_not_hide_a_random_body() {
+        assert!(!is_placeholder_value(concat!("key-", "3ax6", "xnjp", "29jd", "6fds", "4gc3", "73sg", "vjxt", "eol0")));
+        assert!(is_placeholder_value("my-secret-token"));
+        assert!(is_placeholder_value("test-token-0001"));
+    }
 
     #[test]
     fn assignment_value_extraction() {

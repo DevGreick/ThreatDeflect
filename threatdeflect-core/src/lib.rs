@@ -7,10 +7,10 @@
 //! This crate provides a configurable analyzer that scans source code for:
 //! - Leaked credentials (AWS keys, GitHub tokens, API keys, etc.)
 //! - Suspicious commands (reverse shells, crypto miners, encoded payloads)
-//! - Indicators of Compromise (URLs/IPs, including base64-encoded)
+//! - Indicators of Compromise (http and https URLs, including encoded ones)
 //!
-//! Each finding includes a **confidence score** (0.0–1.0) based on Shannon entropy,
-//! file context (test/production/example), placeholder detection, and assignment patterns.
+//! Each finding includes a **confidence score** (0.0–1.0) based on the rule, format validation
+//! (checksums and structure), Shannon entropy, placeholder detection, and file context (test/production/example).
 //!
 //! ## Quick start
 //!
@@ -27,6 +27,7 @@
 //! ```
 
 pub mod analyzer;
+pub mod commands;
 pub mod confidence;
 pub mod context;
 pub mod error;
@@ -38,4 +39,8 @@ pub mod walker;
 pub use analyzer::SecretAnalyzer;
 pub use error::AnalyzerError;
 pub use types::{AnalysisResult, FileContext, Finding, Ioc};
-pub use walker::{list_scannable_files, list_scannable_files_with};
+pub use walker::{list_scannable_files, list_scannable_files_with, walk_repository, WalkOptions, WalkReport};
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

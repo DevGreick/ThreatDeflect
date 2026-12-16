@@ -168,16 +168,19 @@ fn validate_npm_token(value: &str) -> Validation {
     }
 }
 
+const SLACK_OPAQUE_SEGMENT: usize = 20;
+const SLACK_MIN_TOKEN: usize = 24;
+
 fn validate_slack_token(value: &str) -> Validation {
     let segments: Vec<&str> = value.split('-').collect();
-    if segments.len() < 4 {
-        return Validation::Invalid;
-    }
     let numeric = |s: &str| s.len() >= 8 && s.bytes().all(|b| b.is_ascii_digit());
-    if numeric(segments[1]) && numeric(segments[2]) {
-        Validation::Plausible
-    } else {
-        Validation::Invalid
+    let version = |s: &str| s.len() == 1 && s.bytes().all(|b| b.is_ascii_digit());
+    let opaque = |s: &str| s.len() >= SLACK_OPAQUE_SEGMENT && s.bytes().all(|b| b.is_ascii_alphanumeric());
+    match segments.as_slice() {
+        [_, first, second, _, ..] if numeric(first) && numeric(second) => Validation::Plausible,
+        [_, first, last] if (numeric(first) || version(first)) && opaque(last) => Validation::Plausible,
+        _ if value.len() >= SLACK_MIN_TOKEN => Validation::Weak,
+        _ => Validation::Invalid,
     }
 }
 

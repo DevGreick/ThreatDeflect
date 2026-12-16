@@ -70,7 +70,6 @@ ignore_patterns:
     - /.project/
     - /.classpath/
     - /.idea/
-    - /.vscode/
 
     # Temp & logs
     # Static assets (nunca contem segredos)
@@ -332,6 +331,12 @@ file_scan_targets:
     - .hcl
     - .tf
     - .tfvars
+    - .mk
+    - .cmake
+    - .service
+    - .gyp
+    - .gypi
+    - .desktop
 
     # CI/CD & Build (podem expor segredos)
     - Dockerfile
@@ -420,6 +425,7 @@ file_scan_targets:
     - terraform.tfstate.backup
     - kubeconfig
     - kube/config
+    - .kube/config
     - gcloud.json
     - service-account.json
     - firebase-adminsdk.json
@@ -432,6 +438,8 @@ file_scan_targets:
     - .docker/config.json
     - .git-credentials
     - .netrc
+    - _netrc
+    - .pgpass
     - .htpasswd
 
     # Docker & Kubernetes
@@ -490,6 +498,10 @@ severity_map:
   Doppler Token: CRITICAL
   Databricks Token: CRITICAL
   Linear API Key: HIGH
+  Slack App Token: HIGH
+  Google OAuth Client Secret: HIGH
+  GitLab Service Token: HIGH
+  Stripe Webhook Secret: HIGH
   Grafana Service Account Token: HIGH
   Atlassian API Token: CRITICAL
   Crypto Mining: CRITICAL
@@ -504,6 +516,8 @@ severity_map:
   Mailgun API Key: HIGH
   Datadog API Key: HIGH
   Remote Script Execution: HIGH
+  LOLBin Remote Execution: HIGH
+  Credential Exfiltration: HIGH
   Hidden IOC (Base64): HIGH
   Hidden IOC (Hex): HIGH
   Hidden IOC (URL Encoded): HIGH
@@ -515,13 +529,11 @@ severity_map:
   Docker Socket Mount: MEDIUM
   SSH Key Injection: HIGH
   Sensitive File Access: HIGH
-  Validated Generic API Key: HIGH
   Remote Code Loading: HIGH
   Paste Service C2: HIGH
   Trojan Source: HIGH
   Hardcoded Password: HIGH
   Unsafe Deserialization: HIGH
-  Validated Suspicious Command: MEDIUM
   Crontab Injection: MEDIUM
   Tunnel Service URL: MEDIUM
   Obfuscated JavaScript: MEDIUM
@@ -546,9 +558,9 @@ severity_map:
 
 # --- REGRAS DE DETECCAO ---
 # Cada regra tem um id (referenciado no severity_map) e um pattern (regex).
-# O Rust engine separa regras por tipo:
-#   - IDs com "command" ou "execution" → so disparam fora de contextos seguros
-#   - Demais → tratados como deteccao de segredos/credenciais
+# Regras com "kind: behavior" descrevem comandos e comportamentos: só rodam em
+# arquivos que executam algo (scripts, CI, deploy, código compilado) e não são
+# silenciadas por marcador inline. As demais detectam segredos e indicadores.
 rules:
   # ── Chaves privadas ──
   - id: Private Key
@@ -557,7 +569,7 @@ rules:
   # ── AWS ──
   # AKIA/ASIA prefixos sao unicos da AWS, word boundary previne substrings
   - id: AWS Key
-    pattern: '\b(A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}\b'
+    pattern: '\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b'
   - id: AWS Secret Key
     pattern: '(?i)(aws_secret_access_key|aws_secret_key)\s*[:=]\s*["'']?[A-Za-z0-9/+=]{40}["'']?'
 
@@ -568,41 +580,49 @@ rules:
   - id: GitHub Fine-Grained Token
     pattern: '\bgithub_pat_[0-9A-Za-z]{22}_[0-9A-Za-z]{59}\b'
   - id: GitLab PAT
-    pattern: '\bglpat-[0-9a-zA-Z\-_]{20,64}\b'
+    pattern: '\bglpat-[0-9a-zA-Z_-]{20,64}'
+  - id: GitLab Service Token
+    pattern: '\bgl(?:dt|rt|ptt|ft|soat|oas|cbt|imt|agent)-[0-9A-Za-z_-]{20,300}'
 
   # ── Messaging / Chat ──
   - id: Slack Token
-    pattern: '\bxox[baprs]-[0-9a-zA-Z\-]{10,100}\b'
+    pattern: '\bxox[abeprs]-[0-9a-zA-Z-]{10,255}\b'
+  - id: Slack App Token
+    pattern: '\bxapp-\d-[A-Z0-9]+-\d+-[a-f0-9]{64}\b'
   - id: Telegram Bot Token
-    pattern: '\b[0-9]{8,10}:[A-Za-z0-9_-]{35}\b'
+    pattern: '\b[0-9]{8,10}:AA[A-Za-z0-9_-]{33}'
   - id: Discord Bot Token
-    pattern: '\b[MN][A-Za-z0-9]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b'
+    pattern: '\b[MNO][A-Za-z0-9]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b'
 
   # ── Payment ──
   - id: Stripe API Key
     pattern: '\bsk_live_[0-9a-zA-Z]{24,}\b'
   - id: Stripe Secret Key
     pattern: '\brk_live_[0-9a-zA-Z]{24,}\b'
+  - id: Stripe Webhook Secret
+    pattern: '\bwhsec_[A-Za-z0-9]{32,}\b'
 
   # ── Cloud providers ──
   - id: Google Cloud API Key
-    pattern: '\bAIza[0-9A-Za-z\-_]{35}\b'
+    pattern: '\bAIza[0-9A-Za-z_-]{35}'
   - id: Google OAuth Client ID
     pattern: '[0-9]{6,}-[0-9a-zA-Z_]{32}\.apps\.googleusercontent\.com'
+  - id: Google OAuth Client Secret
+    pattern: '\bGOCSPX-[A-Za-z0-9_-]{28}'
   - id: Firebase Server Key
     pattern: '\bAAAA[A-Za-z0-9_-]{7}:[A-Za-z0-9_-]{140,}\b'
   - id: Azure Storage Key
-    pattern: '(?i)(AccountKey|azure[_-]?storage[_-]?key)\s*[:=]\s*["'']?[A-Za-z0-9+/=]{86,88}["'']?'
+    pattern: '(?i)(?:AccountKey|azure[_-]?(?:storage[_-]?)?(?:account[_-]?)?(?:access[_-]?)?key|ARM_ACCESS_KEY)["'']?\s*[:=]\s*["'']?[A-Za-z0-9+/=]{86,88}["'']?'
   - id: DigitalOcean Token
-    pattern: '\bdop_v1_[a-f0-9]{64}\b'
+    pattern: '\bdo[opr]_v1_[a-f0-9]{64}\b'
   - id: Supabase Service Key
-    pattern: '(?i)(supabase[_-]?service[_-]?role[_-]?key|SUPABASE_SERVICE_ROLE_KEY)\s*[:=]\s*["'']?eyJ[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+["'']?'
+    pattern: '(?i)(?:supabase[a-z0-9_-]*key|service[_-]?role[_-]?key)["'']?\s*[:=]\s*["'']?eyJ[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+["'']?'
 
   # ── Email services ──
   - id: SendGrid API Key
-    pattern: '\bSG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}\b'
+    pattern: '\bSG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}'
   - id: Mailgun API Key
-    pattern: '(?i)(mailgun[_-]?api[_-]?key|MAILGUN_API_KEY)\s*[:=]\s*["'']?key-[a-zA-Z0-9]{32}["'']?'
+    pattern: '(?i)mailgun[a-z0-9_.-]{0,24}["'']?\s*[:=]\s*["'']?(?:key-[a-f0-9]{32}|[a-f0-9]{32}-[a-f0-9]{8}-[a-f0-9]{8})\b'
 
   # ── Monitoring ──
   - id: Datadog API Key
@@ -621,9 +641,9 @@ rules:
 
   # ── Package managers ──
   - id: NPM Auth Token
-    pattern: '(?i)(npm[_-]?token|NPM_TOKEN|_authToken)\s*[:=]\s*["'']?npm_[a-zA-Z0-9]{36}["'']?'
+    pattern: '\bnpm_[A-Za-z0-9]{36}\b'
   - id: PyPI Token
-    pattern: '\bpypi-[A-Za-z0-9_-]{16,}\b'
+    pattern: '\bpypi-AgE(?:IcHlwaS5vcmc|NdGVzdC5weXBpLm9yZw)[A-Za-z0-9_-]{50,}'
 
   # ── IA / LLM providers ──
   - id: OpenAI API Key
@@ -655,11 +675,11 @@ rules:
 
   # ── Database connection strings ──
   - id: Database Connection String
-    pattern: '(?i)(mongodb(\+srv)?|postgres(ql)?|mysql|mssql|redis|amqp|rabbitmq)://[^\s:]+:[^\s@]+@[^\s]+'
+    pattern: '(?i)\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|mssql|sqlserver|rediss?|amqps?|rabbitmq)(?:\+[a-z0-9_]+)?://[^\s:@/]*:[^\s@/]+@[^\s]+'
 
   # ── JWT (requer contexto de atribuicao para nao disparar em qualquer base64) ──
   - id: JSON Web Token (JWT)
-    pattern: '(?i)(jwt|bearer|token|authorization)\s*[:=]\s*["'']?eyJ[a-zA-Z0-9_=-]+\.[a-zA-Z0-9_=-]+\.[a-zA-Z0-9_=-]+["'']?'
+    pattern: '(?i)(?:(?:jwt|bearer|token|authorization)["'']?\s*[:=]\s*["'']?(?:bearer\s+)?|\bbearer\s+)eyJ[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+'
 
   # ── Credenciais em URLs (senha minimo 8 chars para filtrar ports) ──
   - id: Password in URL
@@ -678,20 +698,72 @@ rules:
 
   # ── Execucao remota (pipe direto para shell) ──
   - id: Remote Script Execution
-    pattern: '(curl|wget)\s+[^|;]+\|\s*(sudo\s+)?(bash|sh|zsh|python[23]?|perl|ruby|node)'
+    kind: behavior
+    pattern: |-
+      (?x)
+        \b(?:curl|wget)\s[^;\n]*?\|&?\s*(?:[^\s|;&]+\s+){0,6}?["'({]?(?:[\w./-]*/)?(?:(?:(?:ba|z|da|k|a|c|tc|mk|fi)?sh|python[0-9.]*|perl|ruby|node(?:js)?|php|lua|osascript|pwsh|powershell|cmd|source)(?:\.exe)?\b|(?i:iex|invoke-expression)\b|\$\{?SHELL\b)
+      | (?:\b(?:(?:ba|z|da|k)?sh|eval|source|python[0-9.]*|perl|ruby|node)|(?:^|\s)\.)\s+(?:-\w+\s+)*["']?(?:\$\(|<\(|`)\s*(?:curl|wget)\s[^)`\n]+[)`]
+      | (?i:\b(?:iex|invoke-expression)\b[^|\n]*?\b(?:downloadstring|downloaddata|invoke-webrequest|iwr|invoke-restmethod|irm)\b)
+      | (?i:\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]+\|\s*(?:iex|invoke-expression)\b)
+      | (?i:\.downloadstring\s*\([^)\n]+\)\s*\|\s*(?:iex|invoke-expression)\b)
+      | \b(?:exec|eval)\s*\(\s*(?:compile\s*\(\s*)?(?:requests\.(?:get|post)|urllib\.request\.urlopen|urllib2\.urlopen|urlopen|httpx\.get)\s*\(
+      | \b(?:curl|wget)\s[^\n;&|]+(?:;|&&)\s*chmod\s+(?:[ugoa]*\+x|[0-7]{3,4})\s+\S+\s*(?:;|&&)\s*(?:\./|/tmp/|/dev/shm/|/var/tmp/|sh\s|bash\s|nohup\s)
+      | (?i:\.downloadfile\s*\([^)\n]+\)[^\n]*?\b(?:start-process|saps|invoke-item)\b)
+      | (?i:\b(?:iwr|invoke-webrequest)\b[^\n|]+?-outfile\b[^\n]*?(?:;|&&)\s*(?:start-process|saps|invoke-item|&\s|\.\\))
+      | \burlretrieve\s*\([^\n]+?\)[^\n]*?(?:os\.startfile|os\.system|os\.popen|subprocess\.\w+)\s*\(
 
   # ── Comandos suspeitos (reverse shells, backdoors — so fora de safe context) ──
   - id: Suspicious Command
-    pattern: '((?:ba)?sh\s+-i\s+[>&]+\s*/dev/tcp/|/dev/tcp/[^/\s]+/\d+\s+0>&1|\bnc(?:at)?\s+(?:-[a-z]*e\s|--exec\b|-c\s+(?:/bin/)?(?:ba)?sh)|mkfifo\s+\S+.*\|\s*(?:/bin/)?(?:ba)?sh\b.*\|\s*nc(?:at)?\b|socat\s+[^|]*exec:|python[23]?\s+-c\s+.*socket.*(?:dup2|pty\.spawn|subprocess)|perl\s+-e\s+.*socket.*(?:exec|open)|ruby\s+-rsocket\s+-e|php\s+-r\s+.*fsockopen.*(?:exec|shell_exec|system|proc_open))'
+    kind: behavior
+    pattern: |-
+      (?x)
+        (?:ba)?sh\s+-i\s+[>&]+\s*/dev/tcp/
+      | (?:ba)?sh\s+-i\s+<&\s*\d+\s*>&\s*\d+
+      | /dev/tcp/[^/\s]+/\d+\s+0>&1
+      | \bnc(?:at)?\s+(?:-[a-z]*e\s|--exec\b|-c\s+(?:/bin/)?(?:ba)?sh)
+      | mkfifo\s+\S+.*?\|\s*(?:/bin/)?(?:ba)?sh\b.*?\|\s*nc(?:at)?\b
+      | socat\s+[^|]*exec:
+      | python[23]?\s+-c\s+.*?socket.*?(?:dup2|pty\.spawn|subprocess)
+      | perl\s+-e\s+.*?socket.*?(?:exec|open)
+      | ruby\s+-rsocket\s+-e
+      | php\s+-r\s+.*?fsockopen.*?(?:exec|shell_exec|system|proc_open)
+      | \bos\.dup2\(\s*\w+\.fileno\(\)\s*,\s*[0-2]\s*\)
+      | \bpty\.spawn\(\s*["']/bin/(?:ba|z)?sh["']
+      | spawn\(\s*["'](?:/bin/)?(?:ba|z)?sh["'][^\n]*?\.pipe\(\s*\w+\.stdin\s*\)
+      | (?i:new-object\s+(?:system\.)?net\.sockets\.tcpclient\s*\([^\n]*?\b(?:iex|invoke-expression)\b)
+
+  # ── LOLBins do Windows usados para baixar e executar ──
+  - id: LOLBin Remote Execution
+    kind: behavior
+    pattern: |-
+      (?xi)
+        \bcertutil(?:\.exe)?\s[^\n]*?-urlcache\b[^\n]*?https?://\S+
+      | \bbitsadmin(?:\.exe)?\s[^\n]*?/transfer\b[^\n]*?https?://\S+
+      | \bmsiexec(?:\.exe)?\s[^\n]*?/i\s+["']?https?://\S+
+      | \bmshta(?:\.exe)?\s+["']?(?:https?://|javascript:|vbscript:)\S*
+      | \bregsvr32(?:\.exe)?\s[^\n]*?/i:\s*["']?https?://\S+
+      | \brundll32(?:\.exe)?\s[^\n]*?(?:javascript:|url\.dll\s*,\s*(?:OpenURL|FileProtocolHandler))
+
+  # ── Envio de arquivos de credenciais ou do ambiente para a rede ──
+  - id: Credential Exfiltration
+    kind: behavior
+    pattern: |-
+      (?x)
+        \b(?:curl|wget)\b[^\n|;]*?(?:@|--upload-file\s+|-T\s+|--post-file[=\s]+)["']?(?:~|\$HOME|\$\{HOME\}|/home/[\w.-]+|/root)?/?(?:\.aws/credentials|\.ssh/id_[a-z0-9_]+|\.git-credentials|\.docker/config\.json|\.kube/config|\.npmrc|\.pypirc|\.netrc|etc/shadow|etc/passwd)\b
+      | \bcat\s[^\n|;]*?(?:\.aws/credentials|\.ssh/id_[a-z0-9_]+|\.git-credentials|\.docker/config\.json|\.kube/config|\.npmrc|\.pypirc|\.netrc|/etc/shadow)\b[^\n|;]*\|\s*(?:base64[^\n|]*\|\s*)?(?:curl|wget|nc|ncat)\b
+      | \b(?:nc|ncat)\b[^\n|;]*<\s*["']?[^\n|;\s]*(?:\.aws/credentials|\.ssh/id_[a-z0-9_]+|\.git-credentials|\.kube/config|/etc/shadow|/etc/passwd)\b
+      | \b(?:curl|wget)\b[^\n|;]*?(?:\$\(\s*(?:env|printenv|set)\s*\)|`(?:env|printenv)`)
+      | \b(?:env|printenv)\s*\|\s*(?:base64[^\n|]*\|\s*)?(?:curl|wget|nc|ncat)\b
+      | \b(?:requests\.(?:post|put)|httpx\.post|axios\.post|fetch|urlopen)\s*\([^\n]*?(?:dict\(os\.environ\)|os\.environ\.copy\(\)|os\.environ\s*[),]|JSON\.stringify\(process\.env\)|process\.env\s*[)},])
 
   # ── PowerShell ofuscado ──
   - id: PowerShell Encoded
-    pattern: '(?i)powershell[^\n]*-e(n|nc|nco|ncod|ncode|ncoded|ncodedC|ncodedCo|ncodedCom|ncodedComm|ncodedComma|ncodedComman|ncodedCommand)?\s+[a-zA-Z0-9+/=]{40,}'
+    pattern: '(?i)\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s[-/]e(?:c|n|nc|nco|ncod|ncode|ncoded|ncodedc|ncodedco|ncodedcom|ncodedcomm|ncodedcomma|ncodedcomman|ncodedcommand)?\s+["'']?[A-Za-z0-9+/=]{40,}'
 
   # ── Webhook URLs (exfiltracao de dados via webhooks) ──
   # Atacantes hardcodam webhooks para exfiltrar segredos, tokens e dados
   - id: Discord Webhook
-    pattern: 'https://(discord(app)?\.com|canary\.discord\.com)/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,68}'
+    pattern: 'https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,68}'
   - id: Slack Incoming Webhook
     pattern: 'https://hooks\.slack\.com/services/T[A-Z0-9]{8,12}/B[A-Z0-9]{8,12}/[a-zA-Z0-9]{24}'
 
@@ -709,37 +781,52 @@ rules:
   # ── JNDI Injection (Log4Shell e variantes) ──
   # ${jndi:ldap://attacker.com/exploit} — CVE-2021-44228 e bypass variants
   - id: JNDI Injection
-    pattern: '\$\{jndi:(ldap|rmi|dns|iiop|corba|nds|http)://'
+    kind: behavior
+    pattern: '(?i)\$\{jndi:(?:ldaps?|rmi|dns|iiop|corba|nds|nis|https?)://|\$\{\$\{(?:lower|upper|::-|env:|sys:|date:)[^{}]{0,40}\}[^\s"'']{0,80}://'
 
   # ── Encoded Payload Execution ──
   # Base64/hex decodificado e executado: backdoor ofuscado classico
   - id: Encoded Payload Execution
-    pattern: '(base64\s+(-d|--decode)\s*\|\s*(sudo\s+)?(bash|sh|zsh|python[23]?|perl|ruby|node)|\bexec\s*\(\s*(?:[\w.]*\()*(?:base64\.b64decode|b64decode|zlib\.decompress|marshal\.loads|codecs\.decode|bytes\.fromhex)|\b(?:eval|Function)\s*\(\s*(?:atob|unescape|String\.fromCharCode|Buffer\.from\([^)]*base64)|echo\s+[A-Za-z0-9+/=]{40,}\s*\|\s*base64\s+(-d|--decode))'
+    kind: behavior
+    pattern: |-
+      (?x)
+        (?:\bbase64\s+(?:-d|-D|--decode)|\bopenssl\s+(?:enc|base64)\s[^|\n]*?-d|\bxxd\s+-r)\b[^|\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:bash|sh|zsh|dash|ksh|python[0-9.]*|perl|ruby|node|php)\b
+      | \b(?:exec|eval)\s*\(\s*(?:[\w.]*\()*(?:base64\.[abz]\d{2}decode|b64decode|zlib\.decompress|lzma\.decompress|bz2\.decompress|gzip\.decompress|marshal\.loads|codecs\.decode|bytes\.fromhex|binascii\.(?:unhexlify|a2b_base64)|__import__\(\s*["'](?:base64|zlib|marshal|codecs|binascii)["']\s*\))
+      | \b(?:eval|Function)\s*\(\s*(?:atob|unescape|String\.fromCharCode|Buffer\.from\([^)]*base64)
+      | \b(?:eval|assert)\s*\(\s*@?\s*(?:base64_decode|gzinflate|gzuncompress|gzdecode|str_rot13|hex2bin)\s*\(
+      | \becho\s+["']?[A-Za-z0-9+/=]{40,}["']?\s*\|\s*base64\s+(?:-d|-D|--decode)
+      | (?i:\b(?:iex|invoke-expression)\b[^\n]*?frombase64string)
+      | (?i:frombase64string[^\n]*?\|\s*(?:iex|invoke-expression)\b)
 
   # ── Docker Socket Mount (escape de container) ──
   # Montar docker.sock da acesso root ao host — escape trivial
   - id: Docker Socket Mount
+    kind: behavior
     pattern: '(/var/run/docker\.sock|docker\.sock:/var/run/docker\.sock|-v\s+/var/run/docker\.sock)'
 
   # ── NPM Malicious Install Hook ──
   # Scripts de postinstall/preinstall que baixam e executam payloads
   - id: NPM Dangerous Hook
+    kind: behavior
     pattern: '(?i)"(pre|post)install"\s*:\s*"[^"]*\b(curl|wget|nc|ncat|python|node\s+-e|bash\s+-c|sh\s+-c|powershell)'
 
   # ── SSH Key Injection (backdoor de acesso persistente) ──
   # Atacante injeta chave publica no authorized_keys para acesso permanente
   - id: SSH Key Injection
-    pattern: '(>>?\s*~?/?(\.ssh/authorized_keys|\.ssh/authorized_keys2)|echo\s+.*ssh-(rsa|ed25519|ecdsa|dsa)\s+.*>>)'
+    kind: behavior
+    pattern: '>>?\s*\S*\.ssh/authorized_keys2?\b|\btee\s+(?:-a\s+)?\S*\.ssh/authorized_keys2?\b|echo\s+.*ssh-(?:rsa|ed25519|ecdsa|dss)\s+.*>>'
 
   # ── Crontab Injection (persistencia via cron) ──
   # Adicionar entries no cron para manter backdoor ativo apos reboot
   - id: Crontab Injection
-    pattern: '(echo\s+.*\|\s*crontab|crontab\s+-[^l].*\||\(crontab\s+-l|/etc/cron\.(d|daily|hourly|weekly|monthly)/[^\s]+)'
+    kind: behavior
+    pattern: '(echo\s+.*?\|\s*crontab|crontab\s+-[^l].*?\||\(crontab\s+-l|(?:>>?|\btee\s+(?:-a\s+)?)\s*["'']?/etc/cron\.(d|daily|hourly|weekly|monthly)/[^\s]+)'
 
   # ── Sensitive System File Access ──
   # Leitura de arquivos criticos do sistema: /etc/shadow, sudoers, etc.
   - id: Sensitive File Access
-    pattern: '(cat|head|tail|less|more|strings|xxd|curl\s+file://)\s+.*/etc/(shadow|master\.passwd|sudoers|gshadow)'
+    kind: behavior
+    pattern: '(?:\b(?:cat|head|tail|less|more|strings|xxd)\s+[^\n|;&]*?|\bcurl\s+file://)/etc/(?:shadow|master\.passwd|sudoers|gshadow)\b'
 
   # ── GCP Service Account Key (vazamento de credencial cloud) ──
   # Arquivos JSON com "type": "service_account" sao chaves GCP completas
@@ -749,19 +836,26 @@ rules:
   # ── Tunnel Service URL (C2 via tunnel) ──
   # URLs de servicos de tunnel usados como C2 ou exfiltracao
   - id: Tunnel Service URL
-    pattern: '(?i)(https?://[a-z0-9-]+\.(ngrok\.io|ngrok-free\.app|trycloudflare\.com|localtunnel\.me|loca\.lt|serveo\.net|localhost\.run))'
+    pattern: '(?i)\b(?:https?|tcp|tls)://(?:[a-z0-9-]+\.)+(?:ngrok\.io|ngrok\.app|ngrok\.dev|ngrok-free\.app|ngrok-free\.dev|trycloudflare\.com|localtunnel\.me|loca\.lt|serveo\.net|localhost\.run|lhr\.life)\b|\b\d+\.tcp(?:\.[a-z]{2})?\.ngrok\.io\b'
 
   # ── Unsafe Deserialization ──
   # Desserializacao insegura permite RCE: pickle, yaml.unsafe_load, PHP unserialize
   - id: Unsafe Deserialization
+    kind: behavior
     pattern: '((?:pickle|cPickle|dill|marshal)\.loads?\s*\(\s*(?:base64\.|zlib\.|bz2\.|lzma\.|codecs\.|binascii\.|requests\.|urllib|urlopen|[\w.]*\.recv\(|request\.(?:data|body|form|args|files|get_data))|yaml\.unsafe_load\s*\(\s*(?:requests\.|urllib|urlopen|request\.)|\bunserialize\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE))'
 
   # ── Remote Code Loading (fetch + eval/exec) ──
   # Busca codigo de URL externa e executa: padrao classico de supply chain attack
   - id: Remote Code Loading
-    pattern: '(?i)(fetch|axios|https?\.get|request|got)\s*\([^)]*\).*\.(then|catch|await)\s*.*\b(eval|Function|exec|execSync|child_process)\b|(eval|Function|new\s+Function)\s*\(\s*(await\s+)?(fetch|axios|https?\.get|response\.(text|data|body))\b'
+    kind: behavior
+    pattern: |-
+      (?x)
+        \b(?:fetch|axios(?:\.get|\.post)?|https?\.(?:get|request)|request|got)\s*\([^\n]*?\.then\s*\(\s*(?:eval|Function)\s*\)
+      | \b(?:fetch|axios(?:\.get|\.post)?|https?\.(?:get|request)|request|got)\s*\([^\n]*?(?:\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(|\bchild_process\b|(?:^|[^.\w])exec(?:Sync)?\s*\(|\bvm\.run\w*\s*\()
+      | \b(?:eval|new\s+Function|Function)\s*\(\s*(?:await\s+)?(?:\(\s*)?(?:await\s+)?(?:fetch|axios|https?\.get|response\.(?:text|data|body))\b
 
   # ── Paste Service C2 (C2/exfiltration via paste services) ──
   # URLs de servicos de paste usados como C2, staging ou exfiltracao de dados
   - id: Paste Service C2
+    kind: behavior
     pattern: '(?i)https?://[a-z0-9.-]*\b(npoint\.io|pastebin\.com|paste\.ee|hastebin\.com|dpaste\.org|ghostbin\.|rentry\.(co|org)|controlc\.com|justpaste\.it|paste\.mozilla\.org|termbin\.com|ix\.io|sprunge\.us|0x0\.st|transfer\.sh|file\.io)\b'

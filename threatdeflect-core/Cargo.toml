@@ -2,9 +2,13 @@
 name = "threatdeflect-core"
 version = "0.2.0"
 edition = "2021"
+rust-version = "1.88"
 description = "High-performance secret detection, confidence scoring, and IOC extraction engine"
-license = "GPL-3.0"
-repository = "https://github.com/DevGreick/threatdeflect"
+license = "GPL-3.0-only"
+license-file = "../LICENSE"
+repository = "https://github.com/DevGreick/ThreatDeflect"
+homepage = "https://devgreick.github.io/ThreatDeflect/"
+documentation = "https://docs.rs/threatdeflect-core"
 keywords = ["security", "secrets", "detection", "ioc", "threat-intelligence"]
 categories = ["development-tools", "parser-implementations"]
 readme = "README.md"

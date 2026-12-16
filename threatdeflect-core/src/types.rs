@@ -99,6 +99,8 @@ pub struct AnalysisResult {
     pub findings: Vec<Finding>,
     /// All extracted Indicators of Compromise (URLs, IPs).
     pub iocs: Vec<Ioc>,
+    #[serde(default)]
+    pub suppressed: Vec<Finding>,
 }
 
 impl AnalysisResult {
@@ -106,6 +108,7 @@ impl AnalysisResult {
         Self {
             findings: Vec::new(),
             iocs: Vec::new(),
+            suppressed: Vec::new(),
         }
     }
 
@@ -113,6 +116,7 @@ impl AnalysisResult {
     pub fn merge(&mut self, other: AnalysisResult) {
         self.findings.extend(other.findings);
         self.iocs.extend(other.iocs);
+        self.suppressed.extend(other.suppressed);
     }
 }
 

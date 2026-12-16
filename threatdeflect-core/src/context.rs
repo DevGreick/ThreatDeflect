@@ -71,13 +71,23 @@ pub fn is_likely_comment(line: &str, extension: &str) -> bool {
         return true;
     }
     match extension {
-        "py" | "sh" | "yaml" | "yml" | "toml" | "conf" | "dockerfile" | "rb" | "pl" => {
-            trimmed.starts_with('#')
+        "py" | "pyw" | "sh" | "bash" | "zsh" | "ksh" | "fish" | "yaml" | "yml" | "toml" | "conf"
+        | "dockerfile" | "rb" | "pl" | "ps1" | "psm1" | "r" | "tf" | "hcl" | "makefile" | "justfile"
+        | "rakefile" | "vagrantfile" | "gemfile" | "procfile" => trimmed.starts_with('#'),
+        "php" => {
+            trimmed.starts_with("//")
+                || trimmed.starts_with('*')
+                || trimmed.starts_with("/*")
+                || (trimmed.starts_with('#') && !trimmed.starts_with("#["))
         }
-        "js" | "ts" | "java" | "c" | "cpp" | "h" | "hpp" | "rs" | "go" | "php" | "swift" => {
-            trimmed.starts_with("//") || trimmed.starts_with('*') || trimmed.starts_with("/*")
+        "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "java" | "c" | "cc" | "cpp" | "h" | "hpp" | "rs"
+        | "go" | "swift" | "kt" | "kts" | "cs" | "scala" | "dart" | "groovy" | "gradle" | "zig"
+        | "jenkinsfile" => trimmed.starts_with("//") || trimmed.starts_with('*') || trimmed.starts_with("/*"),
+        "sql" | "lua" => trimmed.starts_with("--"),
+        "bat" | "cmd" => {
+            let lower = trimmed.to_ascii_lowercase();
+            lower.starts_with("rem ") || lower.starts_with("@rem ") || trimmed.starts_with("::")
         }
-        "sql" => trimmed.starts_with("--"),
         _ => false,
     }
 }
@@ -135,16 +145,23 @@ pub fn is_lockfile(file_name_lower: &str) -> bool {
     LOCKFILES.contains(&file_name_lower)
 }
 
+const SCRIPT_FILE_NAMES: &[&str] = &[
+    "makefile", "gnumakefile", "vagrantfile", "procfile", "taskfile", "justfile", "rakefile", "package.json",
+    "configure", "gradlew", "mvnw", "pkgbuild", "apkbuild", "install", "bootstrap", "setup", "entrypoint",
+    ".bashrc", ".zshrc", ".profile", ".bash_profile", ".zprofile", ".zshenv", ".envrc", "binding.gyp", "build.rs",
+];
+
+const SCRIPT_PATH_MARKERS: &[&str] = &["/.husky/", "/.git/hooks/", "/.githooks/", "/.git-hooks/"];
+
+const SCRIPT_PATH_SUFFIXES: &[&str] =
+    &["/.vscode/tasks.json", "/.devcontainer/devcontainer.json", "/.devcontainer.json"];
+
 pub fn classify_file_kind(file_path: &str, file_name_lower: &str, extension: &str) -> FileKind {
-    let path = format!("/{}", file_path.to_ascii_lowercase());
-    if path.contains("/vendor/")
-        || path.contains("_vendored")
-        || path.contains("/node_modules/")
-        || path.contains("/deps/")
-        || path.contains("/third_party/")
-        || path.contains("/includes/")
+    let path = format!("/{}", file_path.replace('\\', "/").to_ascii_lowercase());
+    if SCRIPT_PATH_MARKERS.iter().any(|marker| path.contains(marker))
+        || SCRIPT_PATH_SUFFIXES.iter().any(|suffix| path.ends_with(suffix))
     {
-        return FileKind::Data;
+        return FileKind::Script;
     }
     if path.contains("/.github/workflows/")
         || path.contains("/.circleci/")
@@ -164,35 +181,47 @@ pub fn classify_file_kind(file_path: &str, file_name_lower: &str, extension: &st
     {
         return FileKind::DeployConfig;
     }
-    if matches!(
-        file_name_lower,
-        "makefile" | "vagrantfile" | "procfile" | "taskfile" | "justfile" | "rakefile" | "package.json"
-    ) {
+    if SCRIPT_FILE_NAMES.contains(&file_name_lower) {
         return FileKind::Script;
     }
     match extension {
         "sh" | "bash" | "zsh" | "ksh" | "fish" | "ps1" | "psm1" | "bat" | "cmd" | "py" | "pyw"
         | "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "rb" | "pl" | "php" | "lua" | "r"
-        | "groovy" | "gradle" | "kts" => FileKind::Script,
+        | "groovy" | "gradle" | "kts" | "mk" | "cmake" | "service" | "gyp" | "gypi" | "desktop" => {
+            FileKind::Script
+        }
         "c" | "cc" | "cpp" | "h" | "hpp" | "rs" | "go" | "java" | "kt" | "scala" | "cs" | "swift"
         | "dart" | "zig" => FileKind::Compiled,
         _ => FileKind::Data,
     }
 }
 
-const TRUSTED_INSTALLERS: &[&str] = &[
-    "astral.sh/", "sh.rustup.rs", "rustup.rs/", "get.docker.com", "get.helm.sh",
-    "deb.nodesource.com", "rpm.nodesource.com", "install.python-poetry.org", "bun.sh/",
-    "deno.land/", "get.pnpm.io", "sdk.cloud.google.com", "get.k3s.io", "pyenv.run",
-    "get.volta.sh", "fnm.vercel.app", "tailscale.com/install.sh", "cli.doppler.com",
-    "getcomposer.org", "get.sdkman.io", "ollama.com/install.sh", "starship.rs/",
-    "dot.net/v1/dotnet-install", "dotnet.microsoft.com/download/dotnet/scripts",
-    "packages.microsoft.com", "apt.releases.hashicorp.com", "install.determinate.systems",
-    "nixos.org/nix/install", "raw.githubusercontent.com/nvm-sh/", "raw.githubusercontent.com/homebrew/",
-    "raw.githubusercontent.com/ohmyzsh/", "raw.githubusercontent.com/helm/helm/",
-    "raw.githubusercontent.com/creationix/nvm/", "get.rvm.io", "foundry.paradigm.xyz",
-    "cli.github.com/packages", "download.docker.com", "repo.anaconda.com", "micro.mamba.pm",
-    "pixi.sh/", "mise.run", "get.jenkins.io", "aka.ms/install-azd", "awscli.amazonaws.com",
+const TRUSTED_INSTALLERS: &[(&str, &str)] = &[
+    ("astral.sh", "/"), ("sh.rustup.rs", ""), ("rustup.rs", "/"), ("get.docker.com", ""),
+    ("get.helm.sh", ""), ("deb.nodesource.com", ""), ("rpm.nodesource.com", ""),
+    ("install.python-poetry.org", ""), ("bun.sh", "/"), ("deno.land", "/"), ("get.pnpm.io", ""),
+    ("sdk.cloud.google.com", ""), ("get.k3s.io", ""), ("pyenv.run", ""), ("get.volta.sh", ""),
+    ("fnm.vercel.app", ""), ("tailscale.com", "/install.sh"), ("cli.doppler.com", ""),
+    ("getcomposer.org", ""), ("get.sdkman.io", ""), ("ollama.com", "/install.sh"), ("starship.rs", "/"),
+    ("dot.net", "/v1/dotnet-install"), ("dotnet.microsoft.com", "/download/dotnet/scripts"),
+    ("packages.microsoft.com", ""), ("apt.releases.hashicorp.com", ""),
+    ("install.determinate.systems", ""), ("nixos.org", "/nix/install"),
+    ("raw.githubusercontent.com", "/nvm-sh/"), ("raw.githubusercontent.com", "/homebrew/"),
+    ("raw.githubusercontent.com", "/ohmyzsh/"), ("raw.githubusercontent.com", "/helm/helm/"),
+    ("raw.githubusercontent.com", "/creationix/nvm/"), ("get.rvm.io", ""), ("foundry.paradigm.xyz", ""),
+    ("cli.github.com", "/packages"), ("download.docker.com", ""), ("repo.anaconda.com", ""),
+    ("micro.mamba.pm", ""), ("pixi.sh", "/"), ("mise.run", ""), ("get.jenkins.io", ""),
+    ("aka.ms", "/install-azd"), ("awscli.amazonaws.com", ""), ("yarnpkg.com", "/install.sh"),
+    ("get.scoop.sh", ""), ("community.chocolatey.org", "/install.ps1"),
+    ("chocolatey.org", "/install.ps1"), ("bootstrap.pypa.io", ""), ("get.acme.sh", ""),
+    ("get.haskellstack.org", ""), ("fly.io", "/install.sh"),
+    ("raw.githubusercontent.com", "/golangci/golangci-lint/"),
+    ("raw.githubusercontent.com", "/aquasecurity/trivy/"),
+    ("raw.githubusercontent.com", "/kubernetes-sigs/kustomize/"),
+    ("raw.githubusercontent.com", "/k3d-io/k3d/"), ("raw.githubusercontent.com", "/rust-lang/rustup/"),
+    ("raw.githubusercontent.com", "/pyenv/pyenv-installer/"),
+    ("raw.githubusercontent.com", "/astral-sh/"),
+    ("raw.githubusercontent.com", "/docker/docker-install/"),
 ];
 
 const SUSPICIOUS_HOSTS: &[&str] = &[
@@ -239,78 +268,319 @@ pub fn is_suspicious_host(host: &str) -> bool {
     }
 }
 
-pub fn is_trusted_installer_url(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    if !lower.starts_with("https://") {
-        return false;
+pub fn is_private_network_host(host: &str) -> bool {
+    let lower = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if let Ok(ip) = lower.parse::<std::net::Ipv4Addr>() {
+        return ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified();
     }
-    let rest = &lower[8..];
-    TRUSTED_INSTALLERS.iter().any(|trusted| rest.starts_with(trusted))
+    if let Ok(ip) = lower.parse::<std::net::Ipv6Addr>() {
+        return ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local() || ip.is_unicast_link_local();
+    }
+    !lower.is_empty()
+        && (!lower.contains('.')
+            || lower == "localhost"
+            || lower.ends_with(".local")
+            || lower.ends_with(".test")
+            || lower.ends_with(".example")
+            || PRIVATE_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)))
 }
 
-pub(crate) enum BlockCommentLang {
+fn path_has_prefix(path: &str, prefix: &str) -> bool {
+    if prefix.is_empty() || prefix == "/" {
+        return true;
+    }
+    match path.strip_prefix(prefix) {
+        Some(rest) => prefix.ends_with('/') || rest.is_empty() || rest.starts_with(['/', '.']),
+        None => false,
+    }
+}
+
+pub fn is_trusted_installer_url(url: &str) -> bool {
+    let cleaned = url
+        .trim()
+        .trim_end_matches(['.', ',', ';', ')', ']', '}', '`', '"', '\'']);
+    if cleaned.contains(['\\', ' ', '\t']) {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(cleaned) else {
+        return false;
+    };
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let path = parsed.path().to_ascii_lowercase();
+    TRUSTED_INSTALLERS
+        .iter()
+        .any(|(trusted_host, prefix)| host == *trusted_host && path_has_prefix(&path, prefix))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CommentSyntax {
     CFamily,
     Python,
-    None,
+    LineOnly,
+}
+
+#[derive(Clone, Copy)]
+struct PythonString {
+    quote: u8,
+    docstring: bool,
 }
 
 pub struct BlockCommentTracker {
+    extension: String,
+    syntax: CommentSyntax,
+    line_comments: bool,
+    hash_comments: bool,
+    backtick_strings: bool,
     in_block: bool,
-    lang_type: BlockCommentLang,
+    in_template: bool,
+    python_string: Option<PythonString>,
+    depth: usize,
+    continued: bool,
+    lines_seen: usize,
+    opened_at: Option<usize>,
+}
+
+fn find_unescaped(bytes: &[u8], from: usize, target: u8) -> Option<usize> {
+    let mut index = from;
+    while let Some(&byte) = bytes.get(index) {
+        if byte == b'\\' {
+            index += 2;
+            continue;
+        }
+        if byte == target {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn is_triple_quote(bytes: &[u8], at: usize, quote: u8) -> bool {
+    bytes.get(at) == Some(&quote) && bytes.get(at + 1) == Some(&quote) && bytes.get(at + 2) == Some(&quote)
+}
+
+fn find_triple_quote(bytes: &[u8], from: usize, quote: u8) -> Option<usize> {
+    let mut index = from;
+    while let Some(&byte) = bytes.get(index) {
+        if byte == b'\\' {
+            index += 2;
+            continue;
+        }
+        if is_triple_quote(bytes, index, quote) {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn python_string_start(bytes: &[u8], at: usize) -> Option<usize> {
+    let mut index = at;
+    while index < at + 2 {
+        match bytes.get(index) {
+            Some(b'r' | b'R' | b'b' | b'B' | b'u' | b'U' | b'f' | b'F') => index += 1,
+            _ => break,
+        }
+    }
+    match bytes.get(index) {
+        Some(b'"' | b'\'') => Some(index),
+        _ => None,
+    }
+}
+
+fn starts_python_statement(line: &str) -> bool {
+    ["def ", "class ", "async def ", "import ", "from ", "@", "if __name__"]
+        .iter()
+        .any(|keyword| line.starts_with(keyword))
 }
 
 impl BlockCommentTracker {
     pub fn new(extension: &str) -> Self {
-        let lang_type = match extension {
-            "js" | "ts" | "java" | "c" | "cpp" | "h" | "hpp" | "rs" | "go" | "php" | "swift"
-            | "css" => BlockCommentLang::CFamily,
-            "py" => BlockCommentLang::Python,
-            _ => BlockCommentLang::None,
+        let syntax = match extension {
+            "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "java" | "c" | "cc" | "cpp" | "h" | "hpp"
+            | "rs" | "go" | "php" | "swift" | "kt" | "kts" | "cs" | "scala" | "dart" | "groovy"
+            | "gradle" | "zig" | "css" => CommentSyntax::CFamily,
+            "py" | "pyw" => CommentSyntax::Python,
+            _ => CommentSyntax::LineOnly,
         };
         BlockCommentTracker {
+            extension: extension.to_string(),
+            syntax,
+            line_comments: extension != "css",
+            hash_comments: extension == "php",
+            backtick_strings: matches!(extension, "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "go"),
             in_block: false,
-            lang_type,
+            in_template: false,
+            python_string: None,
+            depth: 0,
+            continued: false,
+            lines_seen: 0,
+            opened_at: None,
         }
     }
 
     pub fn update(&mut self, line: &str) -> bool {
-        let trimmed = line.trim();
-        match self.lang_type {
-            BlockCommentLang::CFamily => {
-                if self.in_block {
-                    if trimmed.contains("*/") {
-                        self.in_block = false;
-                    }
-                    return true;
-                }
-                if trimmed.contains("/*") && !trimmed.contains("*/") {
-                    self.in_block = true;
-                    return true;
-                }
-                false
-            }
-            BlockCommentLang::Python => {
-                if trimmed.starts_with("\"\"\"") || trimmed.starts_with("'''") {
-                    let quote = if trimmed.starts_with("\"\"\"") {
-                        "\"\"\""
-                    } else {
-                        "'''"
-                    };
-                    if self.in_block {
-                        self.in_block = false;
-                        return true;
-                    }
-                    let rest = &trimmed[3..];
-                    if !rest.contains(quote) {
-                        self.in_block = true;
-                        return true;
-                    }
-                    return true;
-                }
-                self.in_block
-            }
-            BlockCommentLang::None => false,
+        let index = self.lines_seen;
+        self.lines_seen += 1;
+        match self.syntax {
+            CommentSyntax::CFamily => self.update_c_family(line, index),
+            CommentSyntax::Python => self.update_python(line, index),
+            CommentSyntax::LineOnly => is_likely_comment(line, &self.extension),
         }
+    }
+
+    pub fn open_since(&self) -> Option<usize> {
+        self.opened_at
+    }
+
+    fn update_c_family(&mut self, line: &str, index: usize) -> bool {
+        let bytes = line.as_bytes();
+        let mut position = 0;
+        let mut has_code = false;
+        while let Some(&byte) = bytes.get(position) {
+            if self.in_block {
+                match line.get(position..).and_then(|rest| rest.find("*/")) {
+                    Some(offset) => {
+                        self.in_block = false;
+                        self.opened_at = None;
+                        position += offset + 2;
+                    }
+                    None => break,
+                }
+                continue;
+            }
+            if self.in_template {
+                has_code = true;
+                match find_unescaped(bytes, position, b'`') {
+                    Some(end) => {
+                        self.in_template = false;
+                        position = end + 1;
+                    }
+                    None => break,
+                }
+                continue;
+            }
+            if byte.is_ascii_whitespace() {
+                position += 1;
+                continue;
+            }
+            let next = bytes.get(position + 1).copied();
+            if byte == b'/' && next == Some(b'/') && self.line_comments {
+                break;
+            }
+            if byte == b'#' && self.hash_comments && next != Some(b'[') {
+                break;
+            }
+            let escaped = position > 0 && bytes.get(position - 1) == Some(&b'\\');
+            if byte == b'/' && next == Some(b'*') && !escaped {
+                self.in_block = true;
+                self.opened_at = Some(index);
+                position += 2;
+                continue;
+            }
+            has_code = true;
+            if byte == b'"' || byte == b'\'' {
+                position = find_unescaped(bytes, position + 1, byte).map_or(bytes.len(), |end| end + 1);
+                continue;
+            }
+            if byte == b'`' && self.backtick_strings {
+                match find_unescaped(bytes, position + 1, b'`') {
+                    Some(end) => position = end + 1,
+                    None => {
+                        self.in_template = true;
+                        position = bytes.len();
+                    }
+                }
+                continue;
+            }
+            position += 1;
+        }
+        !has_code
+    }
+
+    fn update_python(&mut self, line: &str, index: usize) -> bool {
+        let bytes = line.as_bytes();
+        let mut position = 0;
+        let mut has_code = false;
+        if let Some(open) = self.python_string {
+            match find_triple_quote(bytes, 0, open.quote) {
+                Some(end) => {
+                    self.python_string = None;
+                    if open.docstring {
+                        self.opened_at = None;
+                    } else {
+                        has_code = true;
+                    }
+                    position = end + 3;
+                }
+                None => return open.docstring,
+            }
+        } else if starts_python_statement(line) {
+            self.depth = 0;
+            self.continued = false;
+        }
+        let mut first_token = position == 0;
+        while let Some(&byte) = bytes.get(position) {
+            if byte.is_ascii_whitespace() {
+                position += 1;
+                continue;
+            }
+            if byte == b'#' {
+                break;
+            }
+            if let Some(quote_at) = python_string_start(bytes, position) {
+                let quote = bytes.get(quote_at).copied().unwrap_or(b'"');
+                if is_triple_quote(bytes, quote_at, quote) {
+                    let docstring = first_token && self.depth == 0 && !self.continued;
+                    match find_triple_quote(bytes, quote_at + 3, quote) {
+                        Some(end) => {
+                            if !docstring {
+                                has_code = true;
+                            }
+                            position = end + 3;
+                        }
+                        None => {
+                            self.python_string = Some(PythonString { quote, docstring });
+                            if docstring {
+                                self.opened_at = Some(index);
+                            } else {
+                                has_code = true;
+                            }
+                            position = bytes.len();
+                        }
+                    }
+                } else {
+                    has_code = true;
+                    position = find_unescaped(bytes, quote_at + 1, quote).map_or(bytes.len(), |end| end + 1);
+                }
+                first_token = false;
+                continue;
+            }
+            has_code = true;
+            first_token = false;
+            match byte {
+                b'(' | b'[' | b'{' => self.depth += 1,
+                b')' | b']' | b'}' => self.depth = self.depth.saturating_sub(1),
+                _ => {}
+            }
+            position += 1;
+        }
+        self.continued = has_code && line.trim_end().ends_with('\\');
+        !has_code
     }
 }
 
@@ -318,6 +588,22 @@ const PRIVATE_SUFFIXES: &[&str] = &[
     ".localhost", ".invalid", ".internal", ".lan", ".corp", ".home.arpa", ".intranet",
     ".example.com", ".example.org", ".example.net", ".svc", ".cluster.local",
 ];
+
+pub fn strip_userinfo(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            let (authority, tail) = rest.split_at(authority_end);
+            let host = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+            format!("{}://{}{}", scheme, host, tail)
+        }
+        None => url.to_string(),
+    }
+}
+
+pub fn is_plain_http(url: &str) -> bool {
+    url.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+}
 
 pub fn sanitize_ioc(url_str: &str) -> String {
     let trimmed = url_str.trim_end_matches(['.', ',', ';', ')', ']', '}', '`']);

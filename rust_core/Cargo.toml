@@ -2,6 +2,11 @@
 name = "threatdeflect_rs"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
+description = "Python bindings for the threatdeflect-core engine"
+license = "GPL-3.0-only"
+repository = "https://github.com/DevGreick/ThreatDeflect"
+publish = false
 
 [lib]
 name = "threatdeflect_rs"

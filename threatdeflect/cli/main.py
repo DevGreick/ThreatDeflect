@@ -2,11 +2,12 @@
 
 import logging
 from importlib.metadata import PackageNotFoundError, version as pkg_version
+import codecs
 import configparser
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, NoReturn, Optional
+from typing import Any, Dict, List, NoReturn, Optional, Tuple
 from textwrap import dedent
 import sys  # ADICIONADO
 
@@ -14,14 +15,17 @@ import typer
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.markup import escape
+from rich.style import Style
 from rich.table import Table
+from rich.text import Text
 
 from threatdeflect.core import engine
 from threatdeflect.core.engine import AnalysisError, NoValidTargetsError
-from threatdeflect.core.sarif import write_sarif
+from threatdeflect.core.sarif import files_left_out, listing_truncated, write_sarif
 from threatdeflect.utils.reset import reset_local_data
 from threatdeflect.utils.utils import (
-    is_file_writable, parse_repo_urls, get_config_path, get_log_path, get_secret, set_secret, secret_env_name,
+    classify_targets, is_file_writable, parse_repo_urls, get_config_path, get_log_path, get_secret, set_secret,
+    secret_env_name,
 )
 from threatdeflect.api.api_client import ApiClient
 from threatdeflect.ui.translations import T, translator
@@ -118,33 +122,6 @@ if translator.language == "pt_br":
         pass
 
 
-if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
-   
-    
-    if len(sys.argv) == 1 and not sys.stdout.isatty():
-        try:
-            import tkinter as tk
-            from tkinter import messagebox
-
-            root = tk.Tk()
-            root.withdraw()  
-
-            messagebox.showinfo(
-                "ThreatDeflect CLI",
-                "Esta é a versão de linha de comando (CLI) do ThreatDeflect.\n\n"
-                "Para usar, abra um terminal (cmd, PowerShell, etc.), navegue até esta pasta e execute o comando:\n\n"
-                "threatdeflect --help"
-            )
-            sys.exit(0) 
-        except Exception as e:
-            
-            logging.basicConfig(filename='threatdeflect_popup_error.log', level=logging.INFO)
-            logging.error("Falha ao criar o pop-up de ajuda: %s", e)
-            sys.exit(1)
-
-
-
-
 main_epilog = dedent(f"""
     [bold]{T('cli_main_epilog_apis')}[/bold]  {T('cli_main_epilog_api_list')}
     [bold]{T('cli_main_epilog_ai')}[/bold]     {T('cli_main_epilog_ai_desc')}
@@ -193,13 +170,13 @@ config_examples = dedent(f"""
     [bold]{T('cli_examples_title')}[/bold]
 
       [cyan]# {T('cli_config_example1_desc')}[/cyan]
-      [green]$ threatdeflect config set virustotal YOUR_KEY_HERE[/green]
+      [green]$ threatdeflect config set virustotal[/green]
 
       [cyan]# {T('cli_config_example2_desc')}[/cyan]
       [green]$ threatdeflect config set-ollama http://localhost:11434/api/generate[/green]
 
       [cyan]# {T('cli_config_example3_desc')}[/cyan]
-      [green]$ threatdeflect config set-log-path /var/logs/threatdeflect.log[/green]
+      [green]$ threatdeflect config set-log-path ~/logs/threatdeflect.log[/green]
       
       [cyan]# {T('cli_config_example4_desc')}[/cyan]
       [green]$ threatdeflect config set-lang pt_br[/green]
@@ -232,11 +209,67 @@ app = typer.Typer(
     rich_markup_mode="rich",
 )
 
+CLI_LOG_HANDLER = "threatdeflect-cli-file"
+
+
+def _close_cli_logging() -> None:
+    root_logger = logging.getLogger()
+    for handler in [h for h in root_logger.handlers if h.get_name() == CLI_LOG_HANDLER]:
+        root_logger.removeHandler(handler)
+        handler.close()
+
+
+def _setup_cli_logging() -> None:
+    root_logger = logging.getLogger()
+    _close_cli_logging()
+    try:
+        log_path = get_log_path()
+        if log_path.is_dir() or not os.access(log_path if log_path.exists() else log_path.parent, os.W_OK):
+            return
+        file_handler = logging.FileHandler(log_path, mode='a', encoding='utf-8', delay=True)
+    except (OSError, ValueError):
+        return
+    file_handler.set_name(CLI_LOG_HANDLER)
+    file_handler.setFormatter(
+        logging.Formatter('%(asctime)s - %(levelname)s - [%(module)s:%(lineno)d] - %(message)s')
+    )
+    file_handler.setLevel(logging.INFO)
+    root_logger.setLevel(logging.INFO)
+    root_logger.addHandler(file_handler)
+
+
+def _cli_log_file() -> Optional[str]:
+    for handler in logging.getLogger().handlers:
+        if handler.get_name() == CLI_LOG_HANDLER and isinstance(handler, logging.FileHandler):
+            return handler.baseFilename
+    return None
+
+
+def _tolerate_legacy_output_encoding() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None or encoding.startswith("utf"):
+            continue
+        try:
+            reconfigure(errors="replace")
+        except (ValueError, OSError):
+            continue
+
+
 @app.callback(invoke_without_command=True)
 def main_callback(
+    ctx: typer.Context,
     version: bool = typer.Option(False, "--version", "-V", help=T('cli_option_version_help'), callback=_version_callback, is_eager=True),
 ) -> None:
-    pass
+    _tolerate_legacy_output_encoding()
+    if ctx.invoked_subcommand is None:
+        help_text = ctx.get_help()
+        if help_text:
+            typer.echo(help_text)
+        raise typer.Exit()
+    _setup_cli_logging()
+    ctx.call_on_close(_close_cli_logging)
 console = Console()
 TERMINAL_UNSAFE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 LINE_BREAKS = re.compile(r"[\n\t]")
@@ -247,6 +280,134 @@ def terminal_text(value: Any, keep_newlines: bool = False) -> str:
     if not keep_newlines:
         text = LINE_BREAKS.sub(" ", text)
     return TERMINAL_UNSAFE.sub(lambda match: f"\\u{ord(match.group()):04x}", text)
+
+
+def _safe(value: Any) -> str:
+    return escape(terminal_text(value))
+
+
+def _output_path_usable(path: Path) -> bool:
+    return is_file_writable(str(path)) and path.parent.is_dir() and not path.is_dir()
+
+
+def _read_settings(config_path: Path) -> configparser.ConfigParser:
+    config = configparser.ConfigParser()
+    try:
+        config.read(config_path)
+    except (configparser.Error, UnicodeDecodeError, OSError) as exc:
+        logging.warning("settings.ini ilegível (%s). Usando os valores padrão.", type(exc).__name__)
+        console.print(
+            f"[bold yellow]{T('cli_warning_prefix')}[/] {T('cli_warning_settings_unreadable', file=_safe(config_path))}"
+        )
+        return configparser.ConfigParser()
+    return config
+
+
+def _setting(config: configparser.ConfigParser, section: str, option: str, fallback: str) -> str:
+    try:
+        return config.get(section, option, fallback=fallback)
+    except (configparser.Error, ValueError):
+        return fallback
+
+
+def _save_setting(section: str, option: str, value: str) -> None:
+    config_path = get_config_path()
+    config = _read_settings(config_path)
+    try:
+        if not config.has_section(section):
+            config.add_section(section)
+        config.set(section, option, value)
+        with open(config_path, 'w') as configfile:
+            config.write(configfile)
+    except (OSError, ValueError) as exc:
+        logging.error("settings.ini não foi salvo (%s).", type(exc).__name__)
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_settings_not_saved', file=_safe(config_path))}")
+        raise typer.Exit(code=1)
+
+
+def _print_saved_path(label: str, path: Path) -> None:
+    line = Text(f"{label} ")
+    line.append(terminal_text(path), style=Style(link=path.resolve().as_uri()))
+    console.print(line)
+
+
+def _print_analysis_failed() -> None:
+    console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
+    log_file = _cli_log_file()
+    if log_file:
+        console.print(f"{T('cli_log_file_location')} {_safe(log_file)}")
+
+
+def _failed_targets(results: Dict[str, Any], groups: Tuple[str, ...]) -> List[Tuple[str, str]]:
+    return [
+        (str(entry.get("filename") or name), str(entry["error"]))
+        for group in groups
+        for name, entry in (results.get(group) or {}).items()
+        if isinstance(entry, dict) and entry.get("error")
+    ]
+
+
+def _print_report_outcome(output: Path, report_saved: bool) -> None:
+    if report_saved:
+        _print_saved_path(T('cli_report_saved_to'), output)
+        return
+    console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_report_write_failed', file=_safe(output))}")
+    log_file = _cli_log_file()
+    if log_file:
+        console.print(f"{T('cli_log_file_location')} {_safe(log_file)}")
+
+
+IGNORED_TARGETS_LISTED = 20
+
+
+def _print_ignored_targets(rejected: List[str]) -> None:
+    for line in rejected[:IGNORED_TARGETS_LISTED]:
+        console.print(f"[bold yellow]{T('cli_warning_prefix')}[/] {T('cli_warning_target_ignored', target=_safe(line))}")
+    if len(rejected) > IGNORED_TARGETS_LISTED:
+        console.print(f"[yellow]{T('cli_more_targets_ignored', count=len(rejected) - IGNORED_TARGETS_LISTED)}[/]")
+
+
+def _print_targets_outcome(
+    results: Dict[str, Any], groups: Tuple[str, ...], report_saved: bool, ignored: int = 0
+) -> bool:
+    failed = _failed_targets(results, groups)
+    total = sum(len(results.get(group) or {}) for group in groups)
+    if ignored:
+        console.print(f"\n[bold red]{T('cli_targets_ignored', count=ignored)}[/]")
+    if not failed:
+        if report_saved and not ignored:
+            console.print(f"\n[bold green]{T('cli_analysis_success')}[/]")
+        return bool(ignored) or not report_saved
+    console.print(f"\n[bold red]{T('cli_targets_not_analysed', count=len(failed), total=total)}[/]")
+    for name, reason in failed:
+        console.print(f"  [red]{escape(terminal_text(name))}[/]: {escape(terminal_text(reason))}")
+    return True
+
+
+def _ai_error_text(error: engine.AiSummaryError, model: str) -> str:
+    if error.code == "model_missing":
+        if not error.models:
+            return T('cli_ai_error_no_models', model=escape(terminal_text(model)))
+        models = ", ".join(escape(terminal_text(name)) for name in error.models)
+        return T('cli_ai_error_model_missing', model=escape(terminal_text(model)), models=models)
+    if error.code == "empty_answer":
+        return T('cli_ai_error_empty_answer', model=escape(terminal_text(model)))
+    if error.code == "refused":
+        return T('cli_ai_error_refused', reason=_safe(error.detail or "-"))
+    return T(f"cli_ai_error_{error.code}")
+
+
+def _print_ai_summary(results: Dict[str, Any], ai_model: str) -> bool:
+    try:
+        with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=_safe(ai_model))}...", spinner="moon"):
+            summary = engine.generate_ai_summary(results, ai_model, cli_log_callback)
+    except engine.AiSummaryError as error:
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {_ai_error_text(error, ai_model)}")
+        return False
+    console.rule(f"[bold magenta]{T('cli_summary_title', model=_safe(ai_model))}")
+    console.print(Markdown(terminal_text(summary, keep_newlines=True), hyperlinks=False))
+    console.rule()
+    return True
 
 
 config_app = typer.Typer(
@@ -280,6 +441,13 @@ def _exit_on_interrupt() -> NoReturn:
     _terminate(INTERRUPTED_EXIT_CODE)
 
 
+def _read_targets_file(path: Path) -> List[str]:
+    data = path.read_bytes()
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16").splitlines()
+    return data.decode("utf-8-sig").splitlines()
+
+
 @app.command(
     name="ioc",
     help=T('cli_ioc_command_help'),
@@ -306,17 +474,30 @@ def analyze_iocs(
     if targets:
         all_targets.extend(targets)
     if input_file:
-        console.print(f":page_facing_up: {T('cli_reading_targets_from')} [cyan]{input_file.name}[/cyan]")
-        all_targets.extend(input_file.read_text(encoding='utf-8').splitlines())
+        console.print(f":page_facing_up: {T('cli_reading_targets_from')} [cyan]{_safe(input_file.name)}[/cyan]")
+        try:
+            all_targets.extend(_read_targets_file(input_file))
+        except (UnicodeDecodeError, OSError):
+            console.print(
+                f"[bold red]{T('cli_error_prefix')}[/] "
+                f"{T('cli_error_targets_file_encoding', file=_safe(input_file.name))}"
+            )
+            raise typer.Exit(code=1)
 
     if not all_targets:
         console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_no_targets')}")
         raise typer.Exit(code=1)
 
-    console.print(f":mag: {T('cli_analyzing_targets', count=len(all_targets))}")
-    
-    if not is_file_writable(str(output)):
-        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_cannot_write_to', file=output)}")
+    ips, urls, rejected = classify_targets("\n".join(all_targets))
+    _print_ignored_targets(rejected)
+    if not ips and not urls:
+        console.print(f"\n[bold yellow]{T('cli_warning_prefix')}[/] {T('cli_warning_no_valid_targets')}")
+        raise typer.Exit(code=1)
+
+    console.print(f":mag: {T('cli_analyzing_targets', count=len(ips) + len(urls))}")
+
+    if not _output_path_usable(output):
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_cannot_write_to', file=_safe(output))}")
         raise typer.Exit(code=1)
 
     try:
@@ -324,27 +505,32 @@ def analyze_iocs(
             def progress_callback(current: int, total: int) -> None:
                 status.update(f"[bold green]{T('cli_status_processing')}... {current}/{total}")
             
-            results = engine.run_ioc_analysis(
-                "\n".join(all_targets), output, cli_log_callback, progress_callback
-            )
+            try:
+                results = engine.run_ioc_analysis(
+                    "\n".join([*ips, *urls]), output, cli_log_callback, progress_callback
+                )
+                report_saved = True
+            except engine.ReportWriteError as error:
+                results = error.results
+                report_saved = False
 
-        console.print(f"\n[bold green]{T('cli_analysis_success')}[/]")
-        console.print(f"{T('cli_report_saved_to')} [link=file://{output.resolve()}]{output}[/link]")
+        incomplete = _print_targets_outcome(results or {}, ("ips", "urls"), report_saved, len(rejected))
+        _print_report_outcome(output, report_saved)
         
-        if ai_model:
-            with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=ai_model)}...", spinner="moon"):
-                summary = engine.get_ai_summary(results, ai_model, cli_log_callback)
-            console.rule(f"[bold magenta]{T('cli_summary_title', model=ai_model)}")
-            console.print(Markdown(terminal_text(summary, keep_newlines=True)))
-            console.rule()
+        if ai_model and not _print_ai_summary(results, ai_model):
+            incomplete = True
 
     except NoValidTargetsError:
         console.print(f"\n[bold yellow]{T('cli_warning_prefix')}[/] {T('cli_warning_no_valid_targets')}")
+        raise typer.Exit(code=1)
     except AnalysisError:
-        console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
+        _print_analysis_failed()
         raise typer.Exit(code=1)
     except KeyboardInterrupt:
         _exit_on_interrupt()
+
+    if incomplete:
+        raise typer.Exit(code=1)
 
 file_examples = dedent(f"""
     [bold]{T('cli_examples_title')}[/bold]
@@ -378,13 +564,13 @@ def analyze_files(
 ) -> None:
     for f in files:
         if not f.exists() or not f.is_file():
-            console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_file_not_found', file=f)}")
+            console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_file_not_found', file=_safe(f))}")
             raise typer.Exit(code=1)
 
     console.print(f":microscope: {T('cli_analyzing_files', count=len(files))}")
 
-    if not is_file_writable(str(output)):
-        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_cannot_write_to', file=output)}")
+    if not _output_path_usable(output):
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_cannot_write_to', file=_safe(output))}")
         raise typer.Exit(code=1)
 
     try:
@@ -392,27 +578,32 @@ def analyze_files(
             def progress_callback(current: int, total: int) -> None:
                 status.update(f"[bold green]{T('cli_status_processing')}... {current}/{total}")
 
-            results = engine.run_file_analysis(
-                [str(f) for f in files], output, cli_log_callback, progress_callback
-            )
+            try:
+                results = engine.run_file_analysis(
+                    [str(f) for f in files], output, cli_log_callback, progress_callback
+                )
+                report_saved = True
+            except engine.ReportWriteError as error:
+                results = error.results
+                report_saved = False
 
-        console.print(f"\n[bold green]{T('cli_analysis_success')}[/]")
-        console.print(f"{T('cli_report_saved_to')} [link=file://{output.resolve()}]{output}[/link]")
+        incomplete = _print_targets_outcome(results or {}, ("files",), report_saved)
+        _print_report_outcome(output, report_saved)
 
-        if ai_model:
-            with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=ai_model)}...", spinner="moon"):
-                summary = engine.get_ai_summary(results, ai_model, cli_log_callback)
-            console.rule(f"[bold magenta]{T('cli_summary_title', model=ai_model)}")
-            console.print(Markdown(terminal_text(summary, keep_newlines=True)))
-            console.rule()
+        if ai_model and not _print_ai_summary(results, ai_model):
+            incomplete = True
 
     except NoValidTargetsError:
         console.print(f"\n[bold yellow]{T('cli_warning_prefix')}[/] {T('cli_warning_no_valid_files')}")
+        raise typer.Exit(code=1)
     except AnalysisError:
-        console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
+        _print_analysis_failed()
         raise typer.Exit(code=1)
     except KeyboardInterrupt:
         _exit_on_interrupt()
+
+    if incomplete:
+        raise typer.Exit(code=1)
 
 FAIL_ON_LEVELS = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
@@ -420,12 +611,32 @@ SEVERITY_STYLE = {"CRITICAL": "bold white on red", "HIGH": "bold red", "MEDIUM":
 SUMMARY_ROWS = 15
 
 
-def _print_repo_summary(results: Dict[str, Any]) -> int:
+def _missing_local_targets(targets: List[str]) -> List[str]:
+    missing: List[str] = []
+    for target in targets:
+        text = target.split('#')[0].strip()
+        expanded = os.path.expanduser(text)
+        explicit_local = text.startswith((".", "/", "~")) or os.path.isabs(expanded)
+        if text and explicit_local and not os.path.isdir(expanded):
+            missing.append(text)
+    return missing
+
+
+def _unanalysed_repositories(results: Dict[str, Any]) -> List[Tuple[str, str]]:
+    return [
+        (str(repo.get("url", "")), str(repo["error"]))
+        for repo in results.get("repositories", [])
+        if repo.get("error")
+    ]
+
+
+def _print_repo_summary(results: Dict[str, Any], incomplete: bool = False) -> int:
     findings = [f for repo in results.get("repositories", []) for f in repo.get("findings", [])]
     review_count = sum(len(repo.get("review", [])) for repo in results.get("repositories", []))
     console.rule(f"[bold]{T('cli_repo_summary_title')}")
     if not findings:
-        console.print(f"[bold green]{T('cli_repo_no_findings')}[/]")
+        if not incomplete:
+            console.print(f"[bold green]{T('cli_repo_no_findings')}[/]")
     else:
         table = Table(show_lines=False, header_style="bold")
         table.add_column(T('cli_col_severity'), no_wrap=True)
@@ -492,13 +703,36 @@ def analyze_repos(
 ) -> None:
     fail_on_key = fail_on.strip().lower()
     if fail_on_key != "none" and fail_on_key not in FAIL_ON_LEVELS:
-        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_invalid_fail_on', value=fail_on)}")
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_invalid_fail_on', value=_safe(fail_on))}")
         raise typer.Exit(code=1)
 
-    valid_urls, _, _ = parse_repo_urls("\n".join(urls))
+    valid_urls, invalid_targets, duplicate_targets = parse_repo_urls("\n".join(urls))
+    invalid_targets = list(dict.fromkeys(_missing_local_targets(urls) + invalid_targets))
+    if invalid_targets:
+        for target in invalid_targets:
+            console.print(
+                f"[bold red]{T('cli_error_prefix')}[/] "
+                f"{T('cli_error_invalid_repo_target', target=escape(terminal_text(target)))}"
+            )
+        raise typer.Exit(code=1)
+    for target in duplicate_targets:
+        console.print(
+            f"[bold yellow]{T('cli_warning_prefix')}[/] "
+            f"{T('cli_warning_duplicate_repo_target', target=escape(terminal_text(target)))}"
+        )
     if not valid_urls:
         console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_no_valid_repos')}")
         raise typer.Exit(code=1)
+
+    if sarif is not None and sarif.resolve() == output.resolve():
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_sarif_same_as_output', file=_safe(output))}")
+        raise typer.Exit(code=1)
+    for destination in (output, sarif):
+        if destination is not None and not _output_path_usable(destination):
+            console.print(
+                f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_cannot_write_to', file=_safe(destination))}"
+            )
+            raise typer.Exit(code=1)
 
     console.print(f":package: {T('cli_analyzing_repos', count=len(valid_urls))}")
 
@@ -507,31 +741,56 @@ def analyze_repos(
             def progress_callback(current: int, total: int) -> None:
                 status.update(f"[bold green]{T('cli_status_analyzing_repos')}... {current}/{total}")
 
-            results = engine.run_repo_analysis(
-                valid_urls, output, cli_log_callback, progress_callback, include_low_confidence=paranoid,
-                offline=offline,
+            try:
+                results = engine.run_repo_analysis(
+                    valid_urls, output, cli_log_callback, progress_callback, include_low_confidence=paranoid,
+                    offline=offline, ai_model=ai_model,
+                )
+                report_saved = True
+            except engine.ReportWriteError as error:
+                results = error.results
+                report_saved = False
+
+        summary_failed = False
+        sarif_failed = False
+        unanalysed = _unanalysed_repositories(results or {})
+        missing = max(len(valid_urls) - len((results or {}).get("repositories", [])), 0)
+        incomplete = bool(unanalysed) or missing > 0
+        analysed = [repo for repo in (results or {}).get("repositories", []) if not repo.get("error")]
+        left_out = sum(files_left_out(repo) for repo in analysed)
+        truncated = sum(1 for repo in analysed if listing_truncated(repo))
+        partial = left_out > 0 or truncated > 0
+        if incomplete:
+            console.print(
+                f"\n[bold red]{T('cli_repo_not_analysed', count=len(unanalysed) + missing, total=len(valid_urls))}[/]"
             )
+            for failed_url, reason in unanalysed:
+                console.print(f"  [red]{escape(terminal_text(failed_url))}[/]: {escape(terminal_text(reason))}")
+        if left_out:
+            console.print(f"\n[bold red]{T('cli_repo_partially_analysed', count=left_out)}[/]")
+        if truncated:
+            console.print(f"\n[bold red]{T('cli_repo_listing_truncated', count=truncated)}[/]")
+        if report_saved and not incomplete and not partial:
+            console.print(f"\n[bold green]{T('cli_analysis_success')}[/]")
+        _print_report_outcome(output, report_saved)
+        worst_rank = _print_repo_summary(results or {}, incomplete or partial)
 
-        console.print(f"\n[bold green]{T('cli_analysis_success')}[/]")
-        console.print(f"{T('cli_report_saved_to')} [link=file://{output.resolve()}]{output}[/link]")
-        worst_rank = _print_repo_summary(results or {})
-
-        if sarif is not None:
+        if sarif is not None and incomplete:
+            console.print(f"[yellow]{T('cli_sarif_skipped_incomplete')}[/]")
+        elif sarif is not None:
             try:
                 write_sarif(results or {}, sarif, _package_version())
-            except OSError as exc:
-                console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_sarif_write_failed', error=escape(str(exc)))}")
-                raise typer.Exit(code=1)
-            console.print(f"{T('cli_sarif_saved_to')} {escape(str(sarif))}")
+            except (OSError, ValueError) as exc:
+                logging.error("SARIF não gravado (%s).", type(exc).__name__)
+                console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_sarif_write_failed', error=_safe(exc))}")
+                sarif_failed = True
+            else:
+                console.print(f"{T('cli_sarif_saved_to')} {escape(str(sarif))}")
 
-        if ai_model and results:
-            with console.status(f"[bold magenta]{T('cli_status_generating_summary', model=ai_model)}...", spinner="moon"):
-                summary = engine.get_ai_summary(results, ai_model, cli_log_callback)
-            console.rule(f"[bold magenta]{T('cli_summary_title', model=ai_model)}")
-            console.print(Markdown(terminal_text(summary, keep_newlines=True)))
-            console.rule()
+        if ai_model and results and not _print_ai_summary(results, ai_model):
+            summary_failed = True
     except AnalysisError:
-        console.print(f"\n[bold red]{T('cli_analysis_failed')}[/]")
+        _print_analysis_failed()
         raise typer.Exit(code=1)
     except KeyboardInterrupt:
         _exit_on_interrupt()
@@ -539,6 +798,8 @@ def analyze_repos(
     if fail_on_key != "none" and worst_rank <= FAIL_ON_LEVELS[fail_on_key]:
         console.print(f"[bold red]{T('cli_repo_fail_on_triggered', severity=fail_on_key.upper())}[/]")
         raise typer.Exit(code=2)
+    if incomplete or partial or summary_failed or sarif_failed or not report_saved:
+        raise typer.Exit(code=1)
 
 
 KEYRING_MAP = {
@@ -555,7 +816,7 @@ def set_key(
 ):
     service_lower = service.lower()
     if service_lower not in KEYRING_MAP:
-        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_invalid_service', service=service)}")
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_invalid_service', service=_safe(service))}")
         raise typer.Exit(code=1)
 
     if key is None:
@@ -573,6 +834,13 @@ def set_key(
         raise typer.Exit(code=1)
     console.print(f"[bold green]{T('cli_success_prefix')}[/] {T('cli_success_key_saved', service=service_lower)}")
 
+LOCAL_AI_HOSTS = frozenset(getattr(ApiClient, "_ALLOWED_AI_HOSTS", ("localhost", "127.0.0.1", "::1")))
+OLLAMA_STATUS_KEYS = {
+    "endpoint_missing": "cli_ollama_endpoint_missing",
+    "endpoint_not_local": "cli_ollama_endpoint_not_local",
+}
+
+
 @config_app.command("set-ollama", help=T('cli_config_set_ollama_help'))
 def set_ollama_endpoint(
     endpoint: str = typer.Argument(..., help=T('cli_config_set_ollama_arg_endpoint_help'))
@@ -588,39 +856,37 @@ def set_ollama_endpoint(
     if parsed.port is not None and not (1 <= parsed.port <= 65535):
         console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_ollama_invalid_port')}")
         raise typer.Exit(code=1)
+    if parsed.hostname.lower() not in LOCAL_AI_HOSTS:
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_ollama_not_local')}")
+        raise typer.Exit(code=1)
 
-    config_path = get_config_path()
-    config = configparser.ConfigParser()
-    config.read(config_path)
-    if not config.has_section('AI'):
-        config.add_section('AI')
-    config.set('AI', 'endpoint', endpoint)
-    with open(config_path, 'w') as configfile:
-        config.write(configfile)
-    console.print(f"[bold green]{T('cli_success_prefix')}[/] {T('cli_success_ollama_endpoint', endpoint=endpoint)}")
+    _save_setting('AI', 'endpoint', endpoint)
+    console.print(f"[bold green]{T('cli_success_prefix')}[/] {T('cli_success_ollama_endpoint', endpoint=_safe(endpoint))}")
 
 @config_app.command("set-log-path", help=T('cli_config_set_log_path_help'))
 def set_log_path(
     path: Path = typer.Argument(..., help=T('cli_config_set_log_path_arg_path_help'))
 ):
+    path = path.expanduser()
+    if path.is_dir():
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_log_path_is_directory', path=_safe(path))}")
+        raise typer.Exit(code=1)
+    if not path.resolve().is_relative_to(Path.home().resolve()):
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_log_path_outside_home', path=_safe(path))}")
+        raise typer.Exit(code=1)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not is_file_writable(str(path)):
-            console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_path_not_writable', path=path)}")
+            console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_path_not_writable', path=_safe(path))}")
             raise typer.Exit(code=1)
+    except typer.Exit:
+        raise
     except Exception as e:
-        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_validating_path', path=path, error=e)}")
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_validating_path', path=_safe(path), error=_safe(e))}")
         raise typer.Exit(code=1)
 
-    config_path = get_config_path()
-    config = configparser.ConfigParser()
-    config.read(config_path)
-    if not config.has_section('General'):
-        config.add_section('General')
-    config.set('General', 'log_path', str(path.resolve()))
-    with open(config_path, 'w') as configfile:
-        config.write(configfile)
-    console.print(f"[bold green]{T('cli_success_prefix')}[/] {T('cli_success_log_path_set', path=path.resolve())}")
+    _save_setting('General', 'log_path', str(path.resolve()))
+    console.print(f"[bold green]{T('cli_success_prefix')}[/] {T('cli_success_log_path_set', path=_safe(path.resolve()))}")
 
 @config_app.command("set-lang", help=T('cli_config_set_lang_help'))
 def set_language(
@@ -630,19 +896,10 @@ def set_language(
     lang_lower = language_code.lower()
 
     if lang_lower not in supported_langs:
-        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_lang_not_supported', lang=language_code, supported_langs=', '.join(supported_langs))}")
+        console.print(f"[bold red]{T('cli_error_prefix')}[/] {T('cli_error_lang_not_supported', lang=_safe(language_code), supported_langs=', '.join(supported_langs))}")
         raise typer.Exit(code=1)
 
-    config_path = get_config_path()
-    config = configparser.ConfigParser()
-    config.read(config_path)
-    if not config.has_section('General'):
-        config.add_section('General')
-    
-    config.set('General', 'language', lang_lower)
-    with open(config_path, 'w') as configfile:
-        config.write(configfile)
-    
+    _save_setting('General', 'language', lang_lower)
     console.print(f"[bold green]{T('cli_success_prefix')}[/] {T('cli_success_lang_set', lang=lang_lower)}")
 
 @config_app.command("show", help=T('cli_config_show_help'))
@@ -653,21 +910,22 @@ def show_config():
         status = f"[green]{T('cli_status_configured')}[/green]" if get_secret(key_name) else f"[yellow]{T('cli_status_not_configured')}[/yellow]"
         table.add_row(f"{T('cli_api_key_for')} {service.capitalize()}", status)
     
-    config_path = get_config_path()
-    config = configparser.ConfigParser()
-    config.read(config_path)
-    
-    log_path = config.get('General', 'log_path', fallback=str(get_log_path()))
-    table.add_row(f"[bold]{T('cli_log_path')}[/bold]", log_path)
-    
-    language = config.get('General', 'language', fallback="pt_br")
-    table.add_row(f"[bold]{T('cli_language')}[/bold]", language)
+    config = _read_settings(get_config_path())
 
-    endpoint = config.get('AI', 'endpoint', fallback=T('cli_status_not_configured'))
-    table.add_row("Ollama Endpoint", endpoint)
+    log_path = _setting(config, 'General', 'log_path', str(get_log_path()))
+    table.add_row(f"[bold]{T('cli_log_path')}[/bold]", _safe(log_path))
+
+    language = _setting(config, 'General', 'language', translator.language)
+    table.add_row(f"[bold]{T('cli_language')}[/bold]", _safe(language))
+
+    endpoint = _setting(config, 'AI', 'endpoint', T('cli_status_not_configured'))
+    table.add_row("Ollama Endpoint", _safe(endpoint))
     api_client = ApiClient()
-    models = api_client.get_local_models()
-    models_str = ", ".join(models) if models and "não encontrado" not in models[0].lower() else f"[yellow]{T('cli_ollama_no_models')}[/yellow]"
+    try:
+        models = engine.usable_models(api_client.get_local_models())
+        models_str = ", ".join(_safe(name) for name in models) if models else f"[yellow]{T('cli_ollama_no_models')}[/yellow]"
+    except engine.AiSummaryError as error:
+        models_str = f"[yellow]{T(OLLAMA_STATUS_KEYS.get(error.code, 'cli_ollama_no_models'))}[/yellow]"
     table.add_row(T('cli_ollama_available_models'), models_str)
     
     console.print(table)

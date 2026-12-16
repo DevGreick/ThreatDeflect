@@ -12,12 +12,15 @@ import re
 import tempfile
 import subprocess
 import threading
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Callable, Optional, Dict, Any, List, Tuple, TypeVar
 from urllib.parse import urlparse
 
+import keyring
 import requests
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QDeadlineTimer, QObject, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -33,16 +36,19 @@ if sys.platform == "win32":
 from threatdeflect.api.api_client import ApiClient
 from threatdeflect.core.report_generator import ReportGenerator
 from threatdeflect.core import engine
-from threatdeflect.core.engine import AnalysisError, NoValidTargetsError, InterruptedException
-from threatdeflect.ui.translations import T
+from threatdeflect.core.cancellation import run_cancellable
+from threatdeflect.core.engine import (
+    AiSummaryError, AnalysisError, InterruptedException, NoValidTargetsError, ReportWriteError,
+)
+from threatdeflect.ui.translations import T, normalise_language, translator
 from threatdeflect.ui.theme import CYAN_SOFT, DANGER, MINT, TEXT_MUTED, apply_theme, display_font, label_font, mono_font, repolish
 from threatdeflect.ui.widgets import GlitchTitle, PulseDot, ResultsPanel
 from threatdeflect.core.cache_manager import clear_all_caches
 from threatdeflect.utils.reset import reset_local_data
 from threatdeflect.utils.utils import (
-    parse_targets, resource_path, parse_repo_urls,
+    classify_targets, resource_path, parse_repo_urls,
     is_file_writable, get_config_path, create_updater_script,
-    get_log_path, get_secret, set_secret, secret_env_name,
+    get_log_path, get_secret, set_secret, secret_env_name, KEYRING_SERVICE,
 )
 
 try:
@@ -51,8 +57,57 @@ try:
 except Exception:
     __version__ = "0.0.0"
 
-REMOTE_REPO_PREFIXES = ("http://", "https://")
+GITHUB_HOSTS = ("github.com", "www.github.com")
+VERSION_FLAGS = ("--version", "-V")
+REPORT_NOT_SAVED = "REPORT_NOT_SAVED"
+TARGET_GROUPS = ("ips", "urls", "files")
+MAX_LISTED_ENTRIES = 20
+PROGRESS_COUNT_FORMAT = "%v / %m (%p%)"
+CMD_REWRITTEN_CHARACTERS = '"%\r\n'
+REPOSITORY_URL = "https://github.com/DevGreick/ThreatDeflect"
+REPOSITORY_NAME = "github.com/DevGreick/ThreatDeflect"
+DEFAULT_OLLAMA_ENDPOINT = "http://localhost:11434/api/generate"
+REPO_INPUT_EXAMPLE = "https://github.com/owner/repo\nowner/repo\nhttps://gitlab.com/owner/repo\n~/code/app"
+IOC_INPUT_EXAMPLE = "8.8.8.8\n185.172.128.150\ngoogle.com\nhttps://some-random-domain.net/path"
+AI_ERROR_KEYS: Dict[str, str] = {
+    "no_analysis": "ai_error_no_analysis",
+    "endpoint_missing": "ai_error_endpoint_missing",
+    "endpoint_not_local": "ai_error_endpoint_not_local",
+    "unreachable": "ai_error_unreachable",
+    "timeout": "ai_error_timeout",
+    "model_missing": "ai_error_model_missing",
+    "empty_answer": "ai_error_empty_answer",
+}
 ANALYSIS_STOP_TIMEOUT_MS = 5000
+WorkerResult = TypeVar("WorkerResult")
+_BACKGROUND_WORKERS: List[QThread] = []
+
+
+def start_tracked(worker: QThread) -> None:
+    _BACKGROUND_WORKERS[:] = [known for known in _BACKGROUND_WORKERS if known.isRunning()]
+    _BACKGROUND_WORKERS.append(worker)
+    worker.start()
+
+
+def stop_background_workers() -> bool:
+    running = [worker for worker in _BACKGROUND_WORKERS if worker.isRunning()]
+    for worker in running:
+        worker.requestInterruption()
+    deadline = QDeadlineTimer(ANALYSIS_STOP_TIMEOUT_MS)
+    stopped = True
+    for worker in running:
+        if not worker.wait(deadline):
+            stopped = False
+    if not stopped:
+        logging.warning("Tarefa em segundo plano ainda em execução após %d ms do encerramento.", ANALYSIS_STOP_TIMEOUT_MS)
+    return stopped
+
+
+def finish_process(exit_code: int) -> None:
+    if not stop_background_workers():
+        logging.shutdown()
+        os._exit(exit_code)
+    sys.exit(exit_code)
 
 
 def setup_logging() -> None:
@@ -75,11 +130,104 @@ RELEASES_URL = "https://github.com/DevGreick/ThreatDeflect/releases"
 
 
 def release_page_url(release_info: Dict[str, Any]) -> str:
-    candidate = str(release_info.get("html_url") or "")
+    candidate = str(release_info.get("url") or release_info.get("html_url") or "")
     parsed = urlparse(candidate)
     if parsed.scheme == "https" and parsed.hostname == "github.com" and parsed.path.startswith("/DevGreick/ThreatDeflect/"):
         return candidate
     return RELEASES_URL
+
+
+def show_plain_message(
+    parent: Optional[QWidget], icon: QMessageBox.Icon, title: str, text: str,
+    buttons: QMessageBox.StandardButton = QMessageBox.Ok,
+    default_button: QMessageBox.StandardButton = QMessageBox.NoButton,
+) -> int:
+    box = QMessageBox(icon, title, text, buttons, parent)
+    box.setTextFormat(Qt.PlainText)
+    box.setDefaultButton(default_button)
+    return box.exec()
+
+
+def read_settings(config_path: Path) -> configparser.ConfigParser:
+    config = configparser.ConfigParser()
+    try:
+        config.read(config_path)
+    except (configparser.Error, UnicodeDecodeError) as exc:
+        logging.warning("Arquivo de configuração inválido (%s). Usando valores padrão.", type(exc).__name__)
+        return configparser.ConfigParser()
+    return config
+
+
+def stored_secret(key_name: str) -> Optional[str]:
+    try:
+        return keyring.get_password(KEYRING_SERVICE, key_name)
+    except Exception as exc:
+        logging.debug("Keyring do sistema indisponível (%s).", type(exc).__name__)
+        return None
+
+
+def delete_stored_secret(key_name: str) -> bool:
+    if stored_secret(key_name) is None:
+        return True
+    try:
+        keyring.delete_password(KEYRING_SERVICE, key_name)
+        return True
+    except Exception as exc:
+        logging.error("Não foi possível remover '%s' do keyring do sistema (%s).", key_name, type(exc).__name__)
+        return False
+
+
+def ai_error_text(code: str) -> str:
+    return T(AI_ERROR_KEYS[code]) if code in AI_ERROR_KEYS else code
+
+
+def ai_failure_detail(error: AiSummaryError) -> str:
+    detail = ai_error_text(error.code)
+    if error.models:
+        detail = f"{detail} {T('ai_error_models_available', models=', '.join(error.models))}"
+    return detail
+
+
+def model_list_error(models: List[str]) -> Optional[str]:
+    try:
+        engine.usable_models(models)
+    except AiSummaryError as exc:
+        return ai_error_text(exc.code)
+    return None
+
+
+def target_entries(results: Dict[str, Any]) -> List[Tuple[str, Any]]:
+    return [
+        (str(name), entry)
+        for group in TARGET_GROUPS
+        if isinstance(results.get(group), dict)
+        for name, entry in results[group].items()
+    ]
+
+
+def failed_targets(results: Dict[str, Any]) -> List[Tuple[str, str]]:
+    return [
+        (str(entry.get("filename") or name), str(entry["error"]))
+        for name, entry in target_entries(results)
+        if isinstance(entry, dict) and entry.get("error")
+    ]
+
+
+def listed_entries(entries: List[str]) -> List[str]:
+    listed = entries[:MAX_LISTED_ENTRIES]
+    hidden = len(entries) - len(listed)
+    return [*listed, T("invalid_entries_more", count=hidden)] if hidden > 0 else listed
+
+
+def is_github_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in GITHUB_HOSTS
+
+
+def windows_updater_command(script_path: str) -> str:
+    if any(character in script_path for character in CMD_REWRITTEN_CHARACTERS):
+        raise ValueError("updater script path cannot be quoted for cmd.exe")
+    return f'cmd /d /s /c ""{script_path}""'
 
 
 def is_frozen_build() -> bool:
@@ -91,7 +239,23 @@ def expected_sha256(digest: Optional[str]) -> Optional[str]:
     return match.group(1) if match else None
 
 
-class DownloadWorker(QThread):
+class CancellableWorker(QThread):
+    def __init__(self, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.cancel_event = threading.Event()
+
+    def requestInterruption(self) -> None:
+        self.cancel_event.set()
+        super().requestInterruption()
+
+    def is_cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+    def run_blocking(self, func: Callable[..., WorkerResult], *args: Any) -> WorkerResult:
+        return run_cancellable(self.is_cancelled, func, *args)
+
+
+class DownloadWorker(CancellableWorker):
     progress = Signal(int, int)
     finished = Signal(bool, str, str)
 
@@ -111,19 +275,25 @@ class DownloadWorker(QThread):
 
     def run(self) -> None:
         try:
+            self.run_blocking(self._download)
+        except InterruptedException:
+            return
+
+    def _download(self) -> None:
+        try:
             parsed_url = urlparse(self.url)
             if parsed_url.scheme != "https" or parsed_url.hostname not in ("github.com", "objects.githubusercontent.com"):
-                self.finished.emit(False, "", "URL de download fora do domínio permitido.")
+                self.finished.emit(False, "", T("update_error_untrusted_url"))
                 return
 
             safe_name = os.path.basename(self.asset_name).replace("..", "").strip()
             if not safe_name:
-                self.finished.emit(False, "", "Nome de arquivo inválido.")
+                self.finished.emit(False, "", T("update_error_invalid_name"))
                 return
 
             expected_hex = expected_sha256(self.expected_digest)
             if not expected_hex:
-                self.finished.emit(False, "", "Não foi possível verificar a integridade da atualização.")
+                self.finished.emit(False, "", T("update_error_no_digest"))
                 return
 
             response = requests.get(self.url, stream=True, timeout=30)
@@ -136,41 +306,34 @@ class DownloadWorker(QThread):
 
             with open(download_path, 'xb') as f:
                 for chunk in response.iter_content(chunk_size=8192):
-                    if self.isInterruptionRequested():
+                    if self.is_cancelled():
                         f.close()
                         self._discard(download_path)
-                        self.finished.emit(False, "", "Download cancelado.")
                         return
                     f.write(chunk)
                     digest.update(chunk)
                     downloaded_size += len(chunk)
                     self.progress.emit(downloaded_size, total_size)
 
+            if self.is_cancelled():
+                self._discard(download_path)
+                return
             if not hmac.compare_digest(digest.hexdigest(), expected_hex):
                 self._discard(download_path)
-                self.finished.emit(False, "", "O arquivo baixado não confere com a versão publicada.")
+                self.finished.emit(False, "", T("update_error_digest_mismatch"))
                 return
 
             self.finished.emit(True, download_path, "")
         except requests.RequestException as e:
-            logging.error(f"Erro no download da atualizacao: {e}", exc_info=True)
-            self.finished.emit(False, "", f"Erro de rede: {e}")
+            if self.is_cancelled():
+                return
+            logging.error(f"Erro no download da atualização: {e}", exc_info=True)
+            self.finished.emit(False, "", T("update_error_network", detail=e))
         except Exception as e:
+            if self.is_cancelled():
+                return
             logging.error(f"Erro inesperado no download: {e}", exc_info=True)
-            self.finished.emit(False, "", f"Erro inesperado: {e}")
-
-
-class CancellableWorker(QThread):
-    def __init__(self) -> None:
-        super().__init__()
-        self.cancel_event = threading.Event()
-
-    def requestInterruption(self) -> None:
-        self.cancel_event.set()
-        super().requestInterruption()
-
-    def is_cancelled(self) -> bool:
-        return self.cancel_event.is_set()
+            self.finished.emit(False, "", T("update_error_unexpected", detail=e))
 
 
 class AnalysisWorker(CancellableWorker):
@@ -195,10 +358,13 @@ class AnalysisWorker(CancellableWorker):
             )
             self.finished.emit(True, self.filepath)
         except InterruptedException:
-            self.log_message.emit("Análise de IOCs cancelada pelo usuário.")
+            self.log_message.emit(T("ioc_analysis_cancelled_log"))
             self.finished.emit(False, "CANCELLED")
         except NoValidTargetsError:
             self.finished.emit(False, "NO_TARGETS")
+        except ReportWriteError as e:
+            self.results = e.results
+            self.finished.emit(False, REPORT_NOT_SAVED)
         except AnalysisError as e:
             logging.error(f"AnalysisWorker falhou: {e}", exc_info=True)
             self.finished.emit(False, str(e))
@@ -217,12 +383,14 @@ class RepoAnalysisWorker(CancellableWorker):
 
     def __init__(
         self, repo_urls: List[str], save_path: str, include_low_confidence: bool = False, offline: bool = False,
+        ai_model: Optional[str] = None,
     ) -> None:
         super().__init__()
         self.repo_urls = repo_urls
         self.save_path = save_path
         self.include_low_confidence = include_low_confidence
         self.offline = offline
+        self.ai_model = ai_model
         self.results: Optional[Dict[str, Any]] = None
 
     def run(self) -> None:
@@ -235,11 +403,15 @@ class RepoAnalysisWorker(CancellableWorker):
                 include_low_confidence=self.include_low_confidence,
                 cancel_check=self.is_cancelled,
                 offline=self.offline,
+                ai_model=self.ai_model,
             )
             self.finished.emit(True, self.save_path)
         except InterruptedException:
-            self.log_message.emit("Análise de repositórios cancelada pelo usuário.")
+            self.log_message.emit(T("repo_analysis_cancelled_log"))
             self.finished.emit(False, "CANCELLED")
+        except ReportWriteError as e:
+            self.results = e.results
+            self.finished.emit(False, REPORT_NOT_SAVED)
         except AnalysisError as e:
             logging.error(f"RepoAnalysisWorker falhou: {e}", exc_info=True)
             self.finished.emit(False, str(e))
@@ -273,10 +445,13 @@ class FileAnalysisWorker(CancellableWorker):
             )
             self.finished.emit(True, self.save_path)
         except InterruptedException:
-            self.log_message.emit("Análise de arquivos cancelada pelo usuário.")
+            self.log_message.emit(T("file_analysis_cancelled_log"))
             self.finished.emit(False, "CANCELLED")
         except NoValidTargetsError:
             self.finished.emit(False, "NO_VALID_FILES")
+        except ReportWriteError as e:
+            self.results = e.results
+            self.finished.emit(False, REPORT_NOT_SAVED)
         except AnalysisError as e:
             logging.error(f"FileAnalysisWorker falhou: {e}", exc_info=True)
             self.finished.emit(False, str(e))
@@ -288,24 +463,49 @@ class FileAnalysisWorker(CancellableWorker):
         self.progress_update.emit(current, total)
 
 
-class AISummaryWorker(QThread):
+class AISummaryWorker(CancellableWorker):
     finished = Signal(str)
+    failed = Signal(str)
     log_message = Signal(str)
     status_popup = Signal(str, str)
     
-    def __init__(self, analysis_data: Dict[str, Any], model: str) -> None:
+    def __init__(self, analysis_data: Dict[str, Any], model: str, generation: int = 0, pdf_path: str = "") -> None:
         super().__init__()
         self.analysis_data = analysis_data
         self.model = model
+        self.generation = generation
+        self.pdf_path = pdf_path
 
     def run(self) -> None:
-        summary = engine.get_ai_summary(
-            analysis_data=self.analysis_data,
-            model=self.model,
-            log_callback=self.log_message.emit,
-            status_callback=self.status_popup.emit
-        )
+        try:
+            summary = self.run_blocking(partial(
+                engine.generate_ai_summary,
+                analysis_data=self.analysis_data,
+                model=self.model,
+                log_callback=self._forward_log,
+                status_callback=self._forward_status,
+            ))
+        except InterruptedException:
+            return
+        except AiSummaryError as exc:
+            self.failed.emit(ai_failure_detail(exc))
+            return
+        except Exception as exc:
+            logging.error("AISummaryWorker falhou de forma inesperada: %s", type(exc).__name__, exc_info=True)
+            self.failed.emit(type(exc).__name__)
+            return
+        if not isinstance(summary, str) or not summary.strip():
+            self.failed.emit(ai_error_text("empty_answer"))
+            return
         self.finished.emit(summary)
+
+    def _forward_log(self, message: str) -> None:
+        if not self.is_cancelled():
+            self.log_message.emit(message)
+
+    def _forward_status(self, title: str, message: str) -> None:
+        if not self.is_cancelled():
+            self.status_popup.emit(title, message)
 
 
 class SettingsDialog(QDialog):
@@ -318,6 +518,7 @@ class SettingsDialog(QDialog):
         self.data_removed = False
         self._key_controls: Dict[str, Tuple[QLineEdit, QPushButton, QLabel]] = {}
         self._key_workers: Dict[str, "KeyCheckWorker"] = {}
+        self._ollama_worker: Optional["ModelListWorker"] = None
 
         main_layout = QVBoxLayout(self)
         self.tab_widget = QTabWidget()
@@ -417,18 +618,17 @@ class SettingsDialog(QDialog):
 
         pending = [*report.keys_failed, *(str(path) for path in report.paths_failed), *(str(path) for path in report.paths_kept)]
         if pending:
-            QMessageBox.warning(self, T("reset_data_title"), T("reset_data_partial_text", items="\n".join(pending)))
+            show_plain_message(self, QMessageBox.Warning, T("reset_data_title"), T("reset_data_partial_text", items="\n".join(pending)))
         else:
             QMessageBox.information(self, T("reset_data_title"), T("reset_data_done_text"))
         self.data_removed = True
         self.reject()
 
     def _prompt_and_clear_cache(self) -> None:
-        reply = QMessageBox.question(self,
-                                     "Confirmar Limpeza de Cache",
-                                     "Isso removerá permanentemente TODOS os resultados de análises de repositórios salvos em cache. Análises futuras para os mesmos repositórios serão completas e, portanto, mais lentas.\n\nDeseja continuar?",
-                                     QMessageBox.Yes | QMessageBox.No,
-                                     QMessageBox.No)
+        reply = QMessageBox.question(
+            self, T("clear_cache_confirm_title"), T("clear_cache_confirm_text"),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
 
         if reply == QMessageBox.Yes:
             self.setCursor(Qt.WaitCursor)
@@ -436,26 +636,19 @@ class SettingsDialog(QDialog):
             self.unsetCursor()
             
             if success:
-                QMessageBox.information(self, "Sucesso", "O cache foi limpo com sucesso.")
+                QMessageBox.information(self, T("success_title"), T("clear_cache_done_text"))
             else:
-                QMessageBox.critical(self, "Erro", f"Não foi possível limpar o cache:\n{message}")
+                show_plain_message(self, QMessageBox.Critical, T("error_title"), T("clear_cache_failed_text", detail=message))
 
     def _create_about_tab(self) -> QWidget:
         about_tab = QWidget()
         layout = QVBoxLayout(about_tab)
         layout.setContentsMargins(15, 15, 15, 15)
         
-        about_text = """
-        <p><b>ThreatDeflect v{version}</b></p>
-        <p>Esta é uma ferramenta open source distribuída sob a licença <b>GPLv3</b>.</p>
-        <p><b>Repositório:</b> <a href="https://github.com/DevGreick/ThreatDeflect">github.com/DevGreick/ThreatDeflect</a></p>
-        <p><b>Autor:</b> @DevGreick</p>
-        <hr>
-        <h4>Uso Responsável e Privacidade</h4>
-        <p>• Para realizar as análises, esta ferramenta <b>envia os dados fornecidos</b> (IPs, URLs, hashes) para APIs de terceiros (ex: VirusTotal).</p>
-        <p>• <b>Não submeta informações confidenciais ou internas.</b> A responsabilidade pela segurança dos dados submetidos é sua.</p>
-        <p>• O desenvolvedor não se responsabiliza por qualquer vazamento de dados decorrente do uso da ferramenta.</p>
-        """.format(version=__version__)
+        about_text = T(
+            "about_html", version=html.escape(__version__),
+            repository_url=REPOSITORY_URL, repository_name=REPOSITORY_NAME,
+        )
 
         label = QLabel(about_text)
         label.setWordWrap(True)
@@ -471,7 +664,7 @@ class SettingsDialog(QDialog):
             self, 
             T("log_path_label"),
             caminho_sugerido,
-            "Log Files (*.log);;All Files (*)"
+            T("log_file_filter")
         )
         if filepath:
             self.log_path_entry.setText(filepath)
@@ -480,13 +673,14 @@ class SettingsDialog(QDialog):
         tab_widget = QWidget()
         layout = QFormLayout(tab_widget)
         layout.setContentsMargins(15, 15, 15, 15)
-        link = QLabel(f"<a href='{url}' style='{link_style}'>Obter Chave de API</a>")
+        link = QLabel(f"<a href='{url}' style='{link_style}'>{html.escape(T('get_api_key_link'))}</a>")
         link.setOpenExternalLinks(True)
         line_edit_widget.setEchoMode(QLineEdit.Password)
         check_button = QPushButton(T("test_key_button"))
         check_button.setObjectName(f"test_key_{service}")
         check_button.setProperty("service", service)
         result_label = QLabel("")
+        result_label.setTextFormat(Qt.PlainText)
         result_label.setObjectName(f"key_result_{service}")
         check_button.clicked.connect(self._on_key_check_clicked)
         line_edit_widget.textEdited.connect(result_label.clear)
@@ -495,7 +689,7 @@ class SettingsDialog(QDialog):
         key_row.addWidget(line_edit_widget)
         key_row.addWidget(check_button)
         layout.addRow(link)
-        layout.addRow("Chave da API:", key_row)
+        layout.addRow(T("api_key_label"), key_row)
         layout.addRow("", result_label)
         return tab_widget
 
@@ -513,11 +707,10 @@ class SettingsDialog(QDialog):
             return
         button.setEnabled(False)
         self._show_key_result(label, T("key_test_running"), TEXT_MUTED)
-        worker = KeyCheckWorker(service, key, self)
+        worker = KeyCheckWorker(service, key)
         worker.result_ready.connect(self._on_key_checked)
-        worker.finished.connect(worker.deleteLater)
         self._key_workers[service] = worker
-        worker.start()
+        start_tracked(worker)
 
     def _on_key_checked(self, service: str, result: Dict[str, Any]) -> None:
         _, button, label = self._key_controls[service]
@@ -545,40 +738,52 @@ class SettingsDialog(QDialog):
         layout = QFormLayout(tab_widget)
         layout.setContentsMargins(15, 15, 15, 15)
         ollama_layout = QHBoxLayout()
-        test_btn = QPushButton(T("test_connection_button"))
-        test_btn.clicked.connect(self.test_ollama_connection)
+        self.ollama_test_button = QPushButton(T("test_connection_button"))
+        self.ollama_test_button.clicked.connect(self.test_ollama_connection)
         ollama_layout.addWidget(self.ollama_endpoint_entry)
-        ollama_layout.addWidget(test_btn)
-        layout.addRow("Endpoint:", ollama_layout)
+        ollama_layout.addWidget(self.ollama_test_button)
+        layout.addRow(T("ollama_endpoint_label"), ollama_layout)
         return tab_widget
 
     def test_ollama_connection(self) -> None:
         endpoint = self.ollama_endpoint_entry.text().strip()
         if not endpoint:
-            QMessageBox.warning(self, "Teste de Conexão", "O campo de endpoint está vazio.")
+            QMessageBox.warning(self, T("ollama_test_title"), T("ollama_test_empty_endpoint"))
             return
-        api_client = ApiClient()
-        api_client.ai_endpoint = endpoint
-        models = api_client.get_local_models()
-        if models and "não encontrado" not in models[0].lower() and "erro" not in models[0].lower():
-            QMessageBox.information(self, "Teste de Conexão", "Sucesso! Conexão com Ollama estabelecida.")
+        self.ollama_test_button.setEnabled(False)
+        self._ollama_worker = ModelListWorker(endpoint)
+        self._ollama_worker.models_loaded.connect(self._on_ollama_tested)
+        start_tracked(self._ollama_worker)
+
+    def _on_ollama_tested(self, models: List[str]) -> None:
+        worker = self.sender()
+        if worker is not self._ollama_worker or not isinstance(worker, ModelListWorker):
+            return
+        endpoint = worker.endpoint
+        self.ollama_test_button.setEnabled(True)
+        failure = model_list_error(models)
+        if models and failure is None:
+            QMessageBox.information(self, T("ollama_test_title"), T("ollama_test_success"))
         else:
-            message = models[0] if models else "Verifique o endpoint."
-            QMessageBox.critical(self, "Teste de Conexão", f"Falha na conexão com o Ollama em '{endpoint}'.\n\n{message}")
+            show_plain_message(
+                self, QMessageBox.Critical, T("ollama_test_title"),
+                T("ollama_test_failed", endpoint=endpoint, detail=failure or T("ollama_check_endpoint")),
+            )
 
     def load_settings(self) -> None:
         keys_services = {"virustotal_api_key": self.vt_key_entry, "abuseipdb_api_key": self.abuse_key_entry, "urlhaus_api_key": self.urlhaus_key_entry, "shodan_api_key": self.shodan_key_entry, "malwarebazaar_api_key": self.mb_key_entry, "github_api_key": self.github_key_entry, "gitlab_api_key": self.gitlab_key_entry}
         for key_name, widget in keys_services.items():
-            if key := get_secret(key_name):
+            if key := stored_secret(key_name):
                 widget.setText(key)
+            if os.environ.get(secret_env_name(key_name), "").strip():
+                widget.setPlaceholderText(T("key_from_environment", name=secret_env_name(key_name)))
         
-        config = configparser.ConfigParser()
-        config.read(get_config_path())
+        config = read_settings(get_config_path())
 
         self.log_path_entry.setText(config.get('General', 'log_path', fallback=str(get_log_path())))
-        self.ollama_endpoint_entry.setText(config.get('AI', 'endpoint', fallback="http://localhost:11434/api/generate"))
+        self.ollama_endpoint_entry.setText(config.get('AI', 'endpoint', fallback=DEFAULT_OLLAMA_ENDPOINT))
 
-        lang_code = config.get('General', 'language', fallback='pt_br')
+        lang_code = normalise_language(config.get('General', 'language', fallback='')) or translator.language
         index = self.language_combo.findData(lang_code)
         if index != -1:
             self.language_combo.setCurrentIndex(index)
@@ -586,12 +791,11 @@ class SettingsDialog(QDialog):
     def save_settings(self) -> None:
         try:
             config_path = get_config_path()
-            config = configparser.ConfigParser()
-            config.read(config_path)
+            config = read_settings(config_path)
 
             if not config.has_section('General'): config.add_section('General')
             
-            old_lang = config.get('General', 'language', fallback='pt_br')
+            old_lang = normalise_language(config.get('General', 'language', fallback='')) or translator.language
             new_lang = self.language_combo.currentData()
             if old_lang != new_lang:
                 self.language_changed = True
@@ -608,22 +812,21 @@ class SettingsDialog(QDialog):
             keys_to_save = {"virustotal_api_key": self.vt_key_entry, "abuseipdb_api_key": self.abuse_key_entry, "urlhaus_api_key": self.urlhaus_key_entry, "shodan_api_key": self.shodan_key_entry, "malwarebazaar_api_key": self.mb_key_entry, "github_api_key": self.github_key_entry, "gitlab_api_key": self.gitlab_key_entry}
             failed_keys = [
                 key_name for key_name, widget in keys_to_save.items()
-                if (key_text := widget.text().strip()) and not set_secret(key_name, key_text)
+                if not (set_secret(key_name, key_text) if (key_text := widget.text().strip()) else delete_stored_secret(key_name))
             ]
             if failed_keys:
                 QMessageBox.warning(
-                    self, "Keyring indisponível",
-                    "O cofre de senhas do sistema não está disponível, então as chaves não foram salvas.\n\n"
-                    "Defina as variáveis de ambiente: " + ", ".join(secret_env_name(k) for k in failed_keys),
+                    self, T("keyring_unavailable_title"),
+                    T("keyring_unavailable_text", names=", ".join(secret_env_name(k) for k in failed_keys)),
                 )
 
             with open(config_path, 'w') as configfile:
                 config.write(configfile)
 
-            QMessageBox.information(self, "Sucesso", "Configurações salvas!")
+            QMessageBox.information(self, T("success_title"), T("settings_saved_text"))
             
             if log_path_changed:
-                QMessageBox.information(self, "Reinicialização Necessária", "O novo caminho do arquivo de log será aplicado após reiniciar a aplicação.")
+                QMessageBox.information(self, T("reboot_required_title"), T("log_path_changed_text"))
             
             if self.language_changed:
                 QMessageBox.information(self, T("reboot_required_title"), T("language_changed_text"))
@@ -631,31 +834,33 @@ class SettingsDialog(QDialog):
             self.accept()
         except Exception as e:
             logging.error(f"Não foi possível salvar as configurações: {e}", exc_info=True)
-            QMessageBox.critical(self, "Erro ao Salvar", f"Não foi possível salvar as configurações:\n{e}")
+            show_plain_message(self, QMessageBox.Critical, T("settings_save_failed_title"), T("settings_save_failed_text", detail=e))
 
 
-def format_api_usage(usage_data: Dict[str, Any]) -> str:
+def api_usage_line(usage_data: Dict[str, Any]) -> str:
     parts: List[str] = []
     vt_stats = usage_data.get('virustotal') or {}
     shodan_stats = usage_data.get('shodan') or {}
     github_stats = usage_data.get('github') or {}
     if vt_stats and 'error' not in vt_stats:
-        parts.append(f"VT: {vt_stats.get('daily_used', 'N/A')}/{vt_stats.get('daily_allowed', 'N/A')} (diário)")
+        parts.append(T("usage_virustotal", used=vt_stats.get('daily_used', 'N/A'), allowed=vt_stats.get('daily_allowed', 'N/A')))
     elif vt_stats.get('configured'):
         parts.append(f"VT: {vt_stats['error']}")
     if shodan_stats and 'error' not in shodan_stats:
-        parts.append(f"Shodan: {shodan_stats.get('remaining', 'N/A')} restantes")
+        parts.append(T("usage_shodan", remaining=shodan_stats.get('remaining', 'N/A')))
     elif shodan_stats.get('configured'):
         parts.append(f"Shodan: {shodan_stats['error']}")
     if github_stats and 'error' not in github_stats:
-        resets_at = github_stats.get('resets_at', 'N/A')
-        parts.append(f"GitHub: {github_stats.get('remaining', 'N/A')}/{github_stats.get('limit', 'N/A')} (Reseta às {resets_at})")
+        parts.append(T(
+            "usage_github", remaining=github_stats.get('remaining', 'N/A'), limit=github_stats.get('limit', 'N/A'),
+            reset_time=github_stats.get('resets_at', 'N/A'),
+        ))
     elif github_stats.get('configured'):
         parts.append(f"GitHub: {github_stats['error']}")
-    return " | ".join(parts) or "Não foi possível buscar dados de uso. Verifique as chaves de API."
+    return " | ".join(parts) or T("usage_unavailable")
 
 
-class KeyCheckWorker(QThread):
+class KeyCheckWorker(CancellableWorker):
     result_ready = Signal(str, dict)
 
     def __init__(self, service: str, key: str, parent: Optional[QWidget] = None) -> None:
@@ -665,47 +870,77 @@ class KeyCheckWorker(QThread):
 
     def run(self) -> None:
         try:
-            result = ApiClient().check_api_key(self.service, self.key)
+            result = self.run_blocking(lambda: ApiClient().check_api_key(self.service, self.key))
+        except InterruptedException:
+            return
         except Exception as exc:
             logging.error("Falha ao verificar a chave de %s: %s", self.service, type(exc).__name__)
             result = {"status": "unavailable"}
         self.result_ready.emit(self.service, result)
 
 
-class ApiUsageWorker(QThread):
+class ApiUsageWorker(CancellableWorker):
     finished = Signal(dict)
     def run(self) -> None:
         try:
-            api_client = ApiClient()
-            usage_data = api_client.get_api_usage_stats()
+            usage_data = self.run_blocking(lambda: ApiClient().get_api_usage_stats())
             self.finished.emit(usage_data)
+        except InterruptedException:
+            return
         except Exception as e:
             logging.error(f"Erro ao buscar uso das APIs: {e}", exc_info=True)
             self.finished.emit({})
 
 
-class ModelListWorker(QThread):
+class ModelListWorker(CancellableWorker):
     models_loaded = Signal(list)
+
+    def __init__(self, endpoint: Optional[str] = None) -> None:
+        super().__init__()
+        self.endpoint = endpoint
+
+    def _list_models(self) -> List[str]:
+        api_client = ApiClient()
+        if self.endpoint is not None:
+            api_client.ai_endpoint = self.endpoint
+        return api_client.get_local_models()
 
     def run(self) -> None:
         try:
-            models = ApiClient().get_local_models()
+            models = self.run_blocking(self._list_models)
+        except InterruptedException:
+            return
         except Exception as e:
             logging.error(f"Erro ao listar modelos locais: {e}", exc_info=True)
             models = []
         self.models_loaded.emit(list(models or []))
 
 
-class ReleaseWorker(QThread):
+class RateLimitWorker(CancellableWorker):
+    checked = Signal(object)
+
+    def run(self) -> None:
+        try:
+            rate_info = self.run_blocking(lambda: ApiClient().check_github_rate_limit())
+        except InterruptedException:
+            return
+        except Exception as exc:
+            logging.warning("Falha ao verificar rate limit: %s", type(exc).__name__)
+            rate_info = None
+        self.checked.emit(rate_info)
+
+
+class ReleaseWorker(CancellableWorker):
     finished = Signal(dict)
     def run(self) -> None:
         try:
-            api_client = ApiClient()
-            release_info = api_client.get_latest_release_info()
+            release_info = self.run_blocking(lambda: ApiClient().get_latest_release_info())
             self.finished.emit(release_info)
+        except InterruptedException:
+            return
         except Exception as e:
             logging.error(f"Erro ao buscar informações de release: {e}", exc_info=True)
-            self.finished.emit({"error": "Falha ao buscar release."})
+            self.finished.emit({"error": T("release_fetch_failed")})
 
 
 class VtotalscanGUI(QMainWindow):
@@ -719,6 +954,13 @@ class VtotalscanGUI(QMainWindow):
         self.analysis_thread: Optional[AnalysisWorker] = None
         self.file_thread: Optional[FileAnalysisWorker] = None
         self.ioc_tab_worker: Optional[CancellableWorker] = None
+        self.ai_thread: Optional[AISummaryWorker] = None
+        self.rate_thread: Optional[RateLimitWorker] = None
+        self._pending_repo_scan: Optional[Tuple[List[str], int]] = None
+        self._analysis_running = False
+        self._ai_busy = False
+        self._models_ready = False
+        self._results_generation = 0
 
         self.setWindowTitle(f"{T('window_title')} {__version__}")
         self.setMinimumSize(980, 680)
@@ -732,10 +974,10 @@ class VtotalscanGUI(QMainWindow):
         self.load_release_notes_async()
         self.check_api_key_on_startup()
         self._update_api_usage()
-        log_path = get_log_path()
-        self.log(f"Arquivo de log sendo salvo em: {log_path}")
+        self.log(T("log_file_location_log", path=get_log_path()))
 
     def _set_ui_for_analysis(self, is_running: bool) -> None:
+        self._analysis_running = is_running
         self.btn_scan_iocs.setEnabled(not is_running)
         self.btn_scan_repo.setEnabled(not is_running)
         self.btn_scan_files.setEnabled(not is_running)
@@ -744,12 +986,16 @@ class VtotalscanGUI(QMainWindow):
         self.status_label.setText(T("status_scanning") if is_running else T("status_ready"))
         self.status_label.setProperty("active", "true" if is_running else "false")
         repolish(self.status_label)
-        if is_running:
-            self.btn_ai_summary.setEnabled(False)
-            self.btn_ai_summary_pdf.setEnabled(False)
+        self._refresh_ai_buttons()
+
+    def _refresh_ai_buttons(self) -> None:
+        has_results = any([self.last_ioc_results, self.last_file_results, self.last_repo_results])
+        enabled = has_results and not self._analysis_running and not self._ai_busy
+        self.btn_ai_summary.setEnabled(enabled)
+        self.btn_ai_summary_pdf.setEnabled(enabled)
 
     def show_status_popup(self, title: str, message: str) -> None:
-        QMessageBox.information(self, title, message)
+        show_plain_message(self, QMessageBox.Information, title, message)
 
     @staticmethod
     def _section_label(text: str) -> QLabel:
@@ -862,7 +1108,7 @@ class VtotalscanGUI(QMainWindow):
         repo_layout.setSpacing(10)
         self.repo_url_input = QPlainTextEdit()
         self.repo_url_input.setFont(mono_font(10))
-        self.repo_url_input.setPlaceholderText("https://github.com/owner/repo\nowner/repo\nhttps://gitlab.com/owner/repo\n~/code/app")
+        self.repo_url_input.setPlaceholderText(REPO_INPUT_EXAMPLE)
         self.repo_url_input.setToolTip(T("tooltip_repo_input"))
 
         repo_action_layout = QHBoxLayout()
@@ -925,7 +1171,7 @@ class VtotalscanGUI(QMainWindow):
         ioc_layout.setSpacing(10)
         self.text_area = QPlainTextEdit()
         self.text_area.setFont(mono_font(10))
-        self.text_area.setPlaceholderText("8.8.8.8\n185.172.128.150\ngoogle.com\nhttps://some-random-domain.net/path")
+        self.text_area.setPlaceholderText(IOC_INPUT_EXAMPLE)
         self.text_area.setToolTip(T("tooltip_ioc_input"))
 
         action_bar_layout = QHBoxLayout()
@@ -978,7 +1224,7 @@ class VtotalscanGUI(QMainWindow):
         ai_controls_layout = QHBoxLayout()
         ai_controls_layout.setSpacing(8)
         self.selected_model = QComboBox()
-        self.selected_model.addItem("Carregando...")
+        self.selected_model.addItem(T("models_loading"))
         self.selected_model.setEnabled(False)
         self.selected_model.setToolTip(T("tooltip_ai_model"))
         self.selected_model.setFont(mono_font(9.5))
@@ -1000,13 +1246,13 @@ class VtotalscanGUI(QMainWindow):
         running = getattr(self, "usage_thread", None)
         if running is not None and running.isRunning():
             return
-        self.statusBar().showMessage("Atualizando uso das APIs...")
+        self.statusBar().showMessage(T("usage_updating"))
         self.usage_thread = ApiUsageWorker()
         self.usage_thread.finished.connect(self.on_api_usage_updated)
-        self.usage_thread.start()
+        start_tracked(self.usage_thread)
 
     def on_api_usage_updated(self, usage_data: Dict[str, Any]) -> None:
-        self.statusBar().showMessage(format_api_usage(usage_data))
+        self.statusBar().showMessage(api_usage_line(usage_data))
 
     def open_settings_window(self) -> None:
         dialog = SettingsDialog(self)
@@ -1019,10 +1265,10 @@ class VtotalscanGUI(QMainWindow):
             self._update_api_usage()
 
     def load_release_notes_async(self) -> None:
-        self.release_notes_box.setPlainText("Buscando últimas atualizações...")
+        self.release_notes_box.setPlainText(T("release_notes_loading"))
         self.release_thread = ReleaseWorker()
         self.release_thread.finished.connect(self.on_release_info_fetched)
-        self.release_thread.start()
+        start_tracked(self.release_thread)
 
     def on_release_info_fetched(self, release_info: Dict[str, Any]) -> None:
         if hasattr(self, 'update_notification_widget'):
@@ -1030,10 +1276,10 @@ class VtotalscanGUI(QMainWindow):
 
         if "error" in release_info:
             safe_error = str(release_info['error']).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-            self.release_notes_box.setHtml(f"<b>Não foi possível carregar as notas da versão:</b><br>{safe_error}")
+            self.release_notes_box.setHtml(f"<b>{html.escape(T('release_notes_failed'))}</b><br>{safe_error}")
             return
 
-        latest_version_str = re.sub(r'[^0-9.]', '', release_info.get("tag_name", "0.0.0"))
+        latest_version_str = re.sub(r'[^0-9.]', '', str(release_info.get("tag_name") or "0.0.0"))
         try:
             latest_version = tuple(map(int, latest_version_str.split('.'))) if latest_version_str else (0,)
             current_version = tuple(map(int, __version__.split('.')))
@@ -1041,12 +1287,16 @@ class VtotalscanGUI(QMainWindow):
             latest_version, current_version = (0,), (0,)
 
         if latest_version > current_version:
+            gui_assets = [
+                a for a in release_info.get("assets") or []
+                if isinstance(a, dict) and "GUI" in str(a.get("name") or "")
+            ]
             if sys.platform == "win32":
-                asset = next((a for a in release_info.get("assets", []) if "GUI" in a.get("name", "") and a.get("name", "").endswith(".exe")), None)
+                asset = next((a for a in gui_assets if str(a["name"]).endswith(".exe")), None)
             elif sys.platform == "darwin":
-                asset = next((a for a in release_info.get("assets", []) if "GUI" in a.get("name", "") and "macOS" in a.get("name", "")), None)
+                asset = next((a for a in gui_assets if "macOS" in str(a["name"])), None)
             else:
-                asset = next((a for a in release_info.get("assets", []) if "GUI" in a.get("name", "") and "Linux" in a.get("name", "")), None)
+                asset = next((a for a in gui_assets if "Linux" in str(a["name"])), None)
             self.update_info = {
                 "url": asset.get("browser_download_url") if asset else None,
                 "asset_name": asset.get("name") if asset else None,
@@ -1086,8 +1336,8 @@ class VtotalscanGUI(QMainWindow):
         line = QFrame(); line.setObjectName("divider")
         self.update_tab_layout.insertWidget(1, line)
         
-        raw_body = release_info.get('body', 'Conteúdo não disponível.')
-        raw_name = release_info.get('name', '')
+        raw_body = str(release_info.get('body') or T("release_body_missing"))
+        raw_name = str(release_info.get('name') or release_info.get('tag_name') or '')
 
         body = raw_body.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
         safe_name = raw_name.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
@@ -1113,41 +1363,47 @@ class VtotalscanGUI(QMainWindow):
             return
         url, asset_name = self.update_info.get("url"), self.update_info.get("asset_name")
         if not url or not asset_name:
-            QMessageBox.critical(self, "Erro", "URL de atualização não encontrada.")
+            QMessageBox.critical(self, T("error_title"), T("update_url_missing"))
             return
 
-        self.btn_update_now.setEnabled(False); self.btn_update_now.setText("Baixando...")
-        self.download_progress = QProgressDialog("Baixando atualização...", "Cancelar", 0, 100, self)
-        self.download_progress.setWindowTitle("Atualização em Progresso"); self.download_progress.setWindowModality(Qt.WindowModal); self.download_progress.show()
+        self.btn_update_now.setEnabled(False); self.btn_update_now.setText(T("update_downloading_button"))
+        self.download_progress = QProgressDialog(T("update_downloading_text"), T("cancel_button"), 0, 100, self)
+        self.download_progress.setWindowTitle(T("update_progress_title")); self.download_progress.setWindowModality(Qt.WindowModal); self.download_progress.show()
 
         self.download_worker = DownloadWorker(url, asset_name, self.update_info.get("digest"))
-        self.download_progress.canceled.connect(self.download_worker.requestInterruption)
+        self.download_progress.canceled.connect(self._cancel_download)
         self.download_worker.progress.connect(lambda d, t: self.download_progress.setValue(int(d / t * 100) if t > 0 else 0))
         self.download_worker.finished.connect(self.on_download_finished)
-        self.download_worker.start()
+        start_tracked(self.download_worker)
+
+    def _cancel_download(self) -> None:
+        self.download_worker.requestInterruption()
+        self.btn_update_now.setEnabled(True)
+        self.btn_update_now.setText(T("update_now_button"))
+        self.log(T("update_download_cancelled_log"))
 
     def on_download_finished(self, success: bool, downloaded_path: str, error_message: str) -> None:
         self.download_progress.close()
         self.btn_update_now.setEnabled(True); self.btn_update_now.setText(T("update_now_button"))
 
         if not success:
-            QMessageBox.critical(self, "Falha no Download", f"Não foi possível baixar a atualização:\n{error_message}")
+            show_plain_message(self, QMessageBox.Critical, T("update_download_failed_title"), T("update_download_failed_text", detail=error_message))
             return
 
-        if QMessageBox.question(self, "Pronto para Atualizar", "Download concluído! O ThreatDeflect será fechado para aplicar a atualização. Deseja continuar?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+        if QMessageBox.question(self, T("update_ready_title"), T("update_ready_text"), QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             updater_script_path = create_updater_script(downloaded_path, sys.executable, os.getpid())
             if not updater_script_path:
-                QMessageBox.critical(self, "Erro Crítico", "Não foi possível criar o script de atualização.")
+                QMessageBox.critical(self, T("update_script_failed_title"), T("update_script_failed_text"))
                 return
             try:
                 if sys.platform == "win32":
-                    subprocess.Popen(["cmd", "/c", updater_script_path], creationflags=subprocess.CREATE_NEW_CONSOLE)
+                    subprocess.Popen(windows_updater_command(updater_script_path), creationflags=subprocess.CREATE_NEW_CONSOLE)
                 else:
-                    subprocess.Popen([updater_script_path])
+                    subprocess.Popen([updater_script_path], start_new_session=True)
                 QApplication.instance().quit()
             except Exception as e:
-                logging.error(f"Falha ao executar o script de atualizacao: {e}", exc_info=True)
-                QMessageBox.critical(self, "Erro ao Atualizar", "Não foi possível iniciar o atualizador. Verifique os logs.")
+                logging.error(f"Falha ao executar o script de atualização: {e}", exc_info=True)
+                QMessageBox.critical(self, T("update_launch_failed_title"), T("update_launch_failed_text"))
 
     def check_api_key_on_startup(self) -> None:
         if not get_secret("virustotal_api_key"):
@@ -1182,7 +1438,7 @@ class VtotalscanGUI(QMainWindow):
 
         ollama_input = QLineEdit()
         ollama_input.setPlaceholderText(T("wizard_ollama_placeholder"))
-        ollama_input.setText("http://localhost:11434/api/generate")
+        ollama_input.setText(DEFAULT_OLLAMA_ENDPOINT)
         form.addRow(T("wizard_ollama_label"), ollama_input)
         layout.addLayout(form)
 
@@ -1209,15 +1465,11 @@ class VtotalscanGUI(QMainWindow):
             if gh_key:
                 saved = set_secret("github_api_key", gh_key) and saved
             if not saved:
-                status_label.setText(
-                    "Cofre de senhas do sistema indisponível. Defina "
-                    f"{secret_env_name('virustotal_api_key')} no ambiente."
-                )
+                status_label.setText(T("wizard_keyring_unavailable", name=secret_env_name('virustotal_api_key')))
                 return
 
             config_path = get_config_path()
-            config = configparser.ConfigParser()
-            config.read(config_path)
+            config = read_settings(config_path)
             endpoint = ollama_input.text().strip()
             if endpoint:
                 if not config.has_section('AI'):
@@ -1238,42 +1490,41 @@ class VtotalscanGUI(QMainWindow):
             return
         self.models_thread = ModelListWorker()
         self.models_thread.models_loaded.connect(self.populate_model_menu)
-        self.models_thread.start()
+        start_tracked(self.models_thread)
 
     def populate_model_menu(self, models: List[str]) -> None:
+        failure = model_list_error(models)
+        self._models_ready = bool(models) and failure is None
         self.selected_model.clear()
-        if models and "não encontrado" not in models[0].lower() and "erro" not in models[0].lower():
+        if self._models_ready:
             self.selected_model.addItems(models)
-            self.selected_model.setEnabled(True)
         else:
-            self.selected_model.addItem(models[0] if models else "Nenhum modelo")
-            self.selected_model.setEnabled(False)
+            self.selected_model.addItem(failure or T("models_none"))
+        self.selected_model.setEnabled(self._models_ready)
 
     def select_file(self) -> None:
-        filepath, _ = QFileDialog.getOpenFileName(self, T("import_targets_button"), "", "Arquivos de Texto (*.txt);;Todos os Arquivos (*)")
+        filepath, _ = QFileDialog.getOpenFileName(self, T("import_targets_button"), "", T("text_file_filter"))
         if filepath:
             try:
-                # Tenta ler o arquivo com tratamento para possíveis erros de codificação
                 with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
                     self.text_area.setPlainText(f.read())
-                self.log(f"Conteúdo de '{os.path.basename(filepath)}' carregado.")
+                self.log(T("file_loaded_log", name=os.path.basename(filepath)))
             except OSError as e:
-                # Captura erros de sistema operacional como o [Errno 22]
                 logging.error(f"Erro de OS ao tentar ler o arquivo {filepath}: {e}", exc_info=True)
-                QMessageBox.critical(self, "Erro de Arquivo", f"Não foi possível ler o arquivo selecionado.\n\n'{filepath}'\n\nEle parece ser um atalho ou um link especial, e não um arquivo de texto simples. Por favor, selecione um arquivo '.txt'.")
+                show_plain_message(self, QMessageBox.Critical, T("file_error_title"), T("file_read_special_text", path=filepath))
             except Exception as e:
                 logging.error(f"Não foi possível ler o arquivo {filepath}: {e}", exc_info=True)
-                QMessageBox.critical(self, "Erro", f"Não foi possível ler o arquivo:\n{e}")
+                show_plain_message(self, QMessageBox.Critical, T("error_title"), T("file_read_failed_text", detail=e))
 
     def select_repo_file(self) -> None:
-        filepath, _ = QFileDialog.getOpenFileName(self, T("import_repos_button"), "", "Arquivos de Texto (*.txt);;Todos os Arquivos (*)")
+        filepath, _ = QFileDialog.getOpenFileName(self, T("import_repos_button"), "", T("text_file_filter"))
         if filepath:
             try:
                 with open(filepath, 'r', encoding='utf-8') as f:
                     self.repo_url_input.setPlainText(f.read())
-                self.log(f"Conteúdo de '{os.path.basename(filepath)}' carregado.")
+                self.log(T("file_loaded_log", name=os.path.basename(filepath)))
             except Exception as e:
-                QMessageBox.critical(self, "Erro", f"Não foi possível ler o arquivo:\n{e}")
+                show_plain_message(self, QMessageBox.Critical, T("error_title"), T("file_read_failed_text", detail=e))
 
     def select_repo_folder(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, T("select_folder_dialog_title"), str(Path.home()))
@@ -1284,15 +1535,15 @@ class VtotalscanGUI(QMainWindow):
             return
         lines.append(folder)
         self.repo_url_input.setPlainText("\n".join(lines))
-        self.log(f"Pasta adicionada: {folder}")
+        self.log(T("folder_added_log", folder=folder))
 
     def clear_text(self) -> None:
         self.text_area.clear()
-        self.log("Área de alvos limpa.")
+        self.log(T("targets_cleared_log"))
 
     def clear_repo_input(self) -> None:
         self.repo_url_input.clear()
-        self.log("Área de repositórios limpa.")
+        self.log(T("repos_cleared_log"))
 
     def log(self, message: str) -> None:
         timestamp = time.strftime('%H:%M:%S')
@@ -1301,97 +1552,133 @@ class VtotalscanGUI(QMainWindow):
 
     def _reset_results(self) -> None:
         self.last_ioc_results, self.last_file_results, self.last_repo_results = None, None, None
+        self._results_generation += 1
+        if self.ai_thread is not None and self.ai_thread.isRunning():
+            self.ai_thread.requestInterruption()
+        self._ai_busy = False
+        self.ai_summary_box.clear()
         self.results_panel.clear_results()
-        self.btn_ai_summary.setEnabled(False)
-        self.btn_ai_summary_pdf.setEnabled(False)
+        self._refresh_ai_buttons()
 
-    def _check_rate_limit_before_scan(self, repo_count: int) -> bool:
-        try:
-            api_client = ApiClient()
-            rate_info = api_client.check_github_rate_limit()
-            remaining = rate_info.get("remaining", 0)
-            limit = rate_info.get("limit", 0)
+    def _start_rate_limit_check(self, repo_urls: List[str], github_count: int) -> None:
+        self._pending_repo_scan = (repo_urls, github_count)
+        self.repo_action_stack.setCurrentWidget(self.progress_repo_container)
+        self.repo_progress_bar.setRange(0, 0)
+        self.repo_progress_bar.setFormat(T("rate_limit_checking"))
+        self._reset_cancel_button(self.btn_cancel_repo_scan)
+        self.rate_thread = RateLimitWorker()
+        self.rate_thread.checked.connect(self._on_rate_limit_checked)
+        start_tracked(self.rate_thread)
 
-            min_needed = repo_count * 5
-            if remaining < min_needed:
-                from datetime import datetime
-                reset_ts = rate_info.get("reset", 0)
-                reset_str = datetime.fromtimestamp(reset_ts).strftime('%H:%M:%S') if reset_ts else "N/A"
+    def _on_rate_limit_checked(self, rate_info: object) -> None:
+        if self.sender() is not self.rate_thread or self._pending_repo_scan is None:
+            return
+        repo_urls, github_count = self._pending_repo_scan
+        self._pending_repo_scan = None
+        self.repo_action_stack.setCurrentWidget(self.repo_action_stack.widget(0))
+        if not self._rate_limit_allows_scan(rate_info, github_count):
+            self._set_ui_for_analysis(False)
+            return
+        self._launch_repo_analysis(repo_urls)
 
-                msg = T("rate_limit_warning").format(
-                    remaining=remaining, limit=limit, reset_time=reset_str
-                )
-                reply = QMessageBox.warning(
-                    self, T("rate_limit_title"), msg,
-                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No
-                )
-                if reply == QMessageBox.No:
-                    return False
+    def _rate_limit_allows_scan(self, rate_info: object, repo_count: int) -> bool:
+        limit = rate_info.get("limit") if isinstance(rate_info, dict) else None
+        remaining = rate_info.get("remaining") if isinstance(rate_info, dict) else None
+        if not isinstance(limit, int) or not isinstance(remaining, int) or limit <= 0:
+            self.log(T("rate_limit_unknown_log"))
+            return True
 
-            self.log(f"GitHub API: {remaining}/{limit} requests restantes.")
-        except Exception as e:
-            logging.warning(f"Falha ao verificar rate limit: {e}")
+        min_needed = repo_count * 5
+        if remaining < min_needed:
+            from datetime import datetime
+            reset_ts = rate_info.get("reset", 0)
+            reset_str = datetime.fromtimestamp(reset_ts).strftime('%H:%M:%S') if isinstance(reset_ts, int) and reset_ts else "N/A"
+
+            msg = T("rate_limit_warning").format(
+                remaining=remaining, limit=limit, reset_time=reset_str
+            )
+            reply = show_plain_message(
+                self, QMessageBox.Warning, T("rate_limit_title"), msg,
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            )
+            if reply == QMessageBox.No:
+                return False
+
+        self.log(T("rate_limit_remaining_log", remaining=remaining, limit=limit))
         return True
 
     def start_repo_analysis(self) -> None:
-        self._set_ui_for_analysis(True)
-        self._reset_results()
         repo_urls, invalid, duplicates = parse_repo_urls(self.repo_url_input.toPlainText())
-        if duplicates: QMessageBox.information(self, "Entradas duplicadas", "Entradas duplicadas ignoradas:\n" + "\n".join(duplicates))
-        if invalid: QMessageBox.warning(self, T("invalid_entries_title"), T("invalid_repo_entries_text") + "\n" + "\n".join(invalid))
+        if duplicates: show_plain_message(self, QMessageBox.Information, T("duplicate_entries_title"), T("duplicate_entries_text") + "\n" + "\n".join(duplicates))
+        if invalid: show_plain_message(self, QMessageBox.Warning, T("invalid_entries_title"), T("invalid_repo_entries_text") + "\n" + "\n".join(invalid))
         if not repo_urls:
             QMessageBox.warning(self, T("no_targets_title"), T("no_repo_targets_text"))
-            self._set_ui_for_analysis(False)
             return
 
-        remote_count = sum(1 for url in repo_urls if url.startswith(REMOTE_REPO_PREFIXES))
-        if remote_count and not self._check_rate_limit_before_scan(remote_count):
-            self._set_ui_for_analysis(False)
+        github_count = sum(1 for url in repo_urls if is_github_url(url))
+        if github_count:
+            self._set_ui_for_analysis(True)
+            self._start_rate_limit_check(repo_urls, github_count)
             return
+        self._launch_repo_analysis(repo_urls)
 
-        save_path, _ = QFileDialog.getSaveFileName(self, "Salvar Relatório", "Analise_Repositorios.xlsx", "Arquivos Excel (*.xlsx)")
+    def _launch_repo_analysis(self, repo_urls: List[str]) -> None:
+        save_path, _ = QFileDialog.getSaveFileName(self, T("save_report_title"), T("default_repo_report_name"), T("excel_file_filter"))
         if not save_path:
             self._set_ui_for_analysis(False)
             return
         if not is_file_writable(save_path):
-            QMessageBox.critical(self, "Erro de Permissão", f"Não é possível escrever em:\n{save_path}")
+            show_plain_message(self, QMessageBox.Critical, T("permission_error_title"), T("cannot_write_text", path=save_path))
             self._set_ui_for_analysis(False)
             return
 
-        self.log(f"Análise de {len(repo_urls)} repositório(s) iniciada...")
+        self._set_ui_for_analysis(True)
+        self._reset_results()
+        self.log(T("repo_analysis_started_log", count=len(repo_urls)))
 
         self.repo_action_stack.setCurrentWidget(self.progress_repo_container)
         self.repo_progress_bar.setRange(0, 0)
-        self.repo_progress_bar.setFormat("Analisando repositórios...")
+        self.repo_progress_bar.setFormat(T("repo_progress_text"))
         
         self.repo_thread = RepoAnalysisWorker(
             repo_urls, save_path,
             include_low_confidence=self.chk_paranoid.isChecked(), offline=self.chk_offline.isChecked(),
+            ai_model=self.selected_model.currentText() if self._models_ready else None,
         )
         self._reset_cancel_button(self.btn_cancel_repo_scan)
         self.repo_thread.log_message.connect(self.log)
+        self.repo_thread.progress_update.connect(self._update_repo_progress)
         self.repo_thread.finished.connect(self.on_analysis_finished)
-        self.repo_thread.start()
+        start_tracked(self.repo_thread)
 
     def start_ioc_analysis(self) -> None:
-        self._set_ui_for_analysis(True)
-        self._reset_results()
-        filepath, _ = QFileDialog.getSaveFileName(self, "Salvar Relatório Excel", "Analise_IOCs.xlsx", "Arquivos Excel (*.xlsx)")
+        ips, urls, rejected = classify_targets(self.text_area.toPlainText())
+        total_targets = len(ips) + len(urls)
+        if not total_targets:
+            QMessageBox.warning(self, T("no_targets_title"), T("error_no_results"))
+            self.log(T("error_no_results"))
+            return
+        if rejected:
+            listed = listed_entries(rejected)
+            self.log(f"{T('invalid_target_entries_text')} {', '.join(listed)}")
+            show_plain_message(
+                self, QMessageBox.Warning, T("invalid_entries_title"),
+                T("invalid_target_entries_text") + "\n" + "\n".join(listed),
+            )
+
+        filepath, _ = QFileDialog.getSaveFileName(self, T("save_ioc_report_title"), T("default_ioc_report_name"), T("excel_file_filter"))
         if not filepath:
-            self._set_ui_for_analysis(False)
             return
         if not is_file_writable(filepath):
-            QMessageBox.critical(self, "Erro de Permissão", f"Não é possível escrever em:\n{filepath}")
-            self._set_ui_for_analysis(False)
+            show_plain_message(self, QMessageBox.Critical, T("permission_error_title"), T("cannot_write_text", path=filepath))
             return
-        
-        ips, urls = parse_targets(self.text_area.toPlainText())
-        total_targets = len(ips) + len(urls)
-        
+
+        self._set_ui_for_analysis(True)
+        self._reset_results()
         self.ioc_action_stack.setCurrentWidget(self.progress_ioc_container)
         self.ioc_progress_bar.setRange(0, total_targets)
         self.ioc_progress_bar.setValue(0)
-        self.ioc_progress_bar.setFormat(f"%v / %m ({'%p'}%)")
+        self.ioc_progress_bar.setFormat(PROGRESS_COUNT_FORMAT)
 
         self.analysis_thread = AnalysisWorker(self.text_area.toPlainText(), filepath)
         self.ioc_tab_worker = self.analysis_thread
@@ -1399,67 +1686,62 @@ class VtotalscanGUI(QMainWindow):
         self.analysis_thread.log_message.connect(self.log)
         self.analysis_thread.progress_update.connect(self._update_progress)
         self.analysis_thread.finished.connect(self.on_analysis_finished)
-        self.analysis_thread.start()
+        start_tracked(self.analysis_thread)
 
     def start_file_analysis(self) -> None:
-        self._set_ui_for_analysis(True)
-        self._reset_results()
         file_paths, _ = QFileDialog.getOpenFileNames(self, T("check_file_reputation_button"))
         if not file_paths:
-            self._set_ui_for_analysis(False)
             return
 
         valid_files = [p for p in file_paths if os.path.isfile(p)]
         invalid_entries = [p for p in file_paths if not os.path.isfile(p)]
 
         if invalid_entries:
-            QMessageBox.warning(self, "Itens Inválidos", 
-                                "Os seguintes itens não são arquivos locais válidos e foram ignorados:\n\n" + 
-                                "\n".join(invalid_entries))
+            show_plain_message(
+                self, QMessageBox.Warning, T("invalid_items_title"),
+                T("invalid_files_text", items="\n".join(invalid_entries)),
+            )
 
         if not valid_files:
-            self.log("Nenhum arquivo local válido foi selecionado para análise.")
-            self._set_ui_for_analysis(False)
+            self.log(T("no_valid_files_log"))
             return
         
-        save_path, _ = QFileDialog.getSaveFileName(self, "Salvar Relatório de Arquivos", "Analise_Arquivos.xlsx", "Arquivos Excel (*.xlsx)")
+        save_path, _ = QFileDialog.getSaveFileName(self, T("save_file_report_title"), T("default_file_report_name"), T("excel_file_filter"))
         if not save_path:
-            self._set_ui_for_analysis(False)
             return
         if not is_file_writable(save_path):
-            QMessageBox.critical(self, "Erro de Permissão", f"Não é possível escrever em:\n{save_path}")
-            self._set_ui_for_analysis(False)
+            show_plain_message(self, QMessageBox.Critical, T("permission_error_title"), T("cannot_write_text", path=save_path))
             return
 
-        self.log(f"Análise de {len(valid_files)} arquivo(s) iniciada...")
+        self._set_ui_for_analysis(True)
+        self._reset_results()
+        self.log(T("file_analysis_started_log", count=len(valid_files)))
         
         self.ioc_action_stack.setCurrentWidget(self.progress_ioc_container)
         self.ioc_progress_bar.setRange(0, 0)
-        self.ioc_progress_bar.setFormat("Analisando arquivos...")
+        self.ioc_progress_bar.setFormat(T("file_progress_text"))
 
         self.file_thread = FileAnalysisWorker(valid_files, save_path)
         self.ioc_tab_worker = self.file_thread
         self._reset_cancel_button(self.btn_cancel_ioc_scan)
         self.file_thread.log_message.connect(self.log)
+        self.file_thread.progress_update.connect(self._update_progress)
         self.file_thread.finished.connect(self.on_analysis_finished)
-        self.file_thread.start()
+        start_tracked(self.file_thread)
         
     def closeEvent(self, event: QCloseEvent) -> None:
-        self._stop_running_analyses()
+        stop_background_workers()
         super().closeEvent(event)
 
-    def _stop_running_analyses(self) -> None:
-        running = [
-            worker for worker in (self.repo_thread, self.analysis_thread, self.file_thread)
-            if worker is not None and worker.isRunning()
-        ]
-        for worker in running:
-            worker.requestInterruption()
-        for worker in running:
-            if not worker.wait(ANALYSIS_STOP_TIMEOUT_MS):
-                logging.warning("Análise ainda em execução após %d ms do fechamento da janela.", ANALYSIS_STOP_TIMEOUT_MS)
-
     def _cancel_repo_scan(self) -> None:
+        if self._pending_repo_scan is not None:
+            self._pending_repo_scan = None
+            if self.rate_thread is not None:
+                self.rate_thread.requestInterruption()
+            self.repo_action_stack.setCurrentWidget(self.repo_action_stack.widget(0))
+            self._set_ui_for_analysis(False)
+            self.log(T("cancel_requested_log"))
+            return
         self._request_cancel(self.btn_cancel_repo_scan, self.repo_thread)
 
     def _cancel_ioc_scan(self) -> None:
@@ -1479,14 +1761,19 @@ class VtotalscanGUI(QMainWindow):
         button.setEnabled(True)
 
     def _update_progress(self, current: int, total: int) -> None:
-        sender = self.sender()
-        if self.ioc_progress_bar.maximum() == 0 and total > 0:
-            self.ioc_progress_bar.setRange(0, total)
-            self.ioc_progress_bar.setFormat(f"%v / %m ({'%p'}%)")
-            
-        if isinstance(sender, AnalysisWorker) or isinstance(sender, FileAnalysisWorker):
-            self.ioc_progress_bar.setMaximum(total)
-            self.ioc_progress_bar.setValue(current)
+        if self.sender() is self.ioc_tab_worker and total > 0:
+            self._show_progress(self.ioc_progress_bar, current, total)
+
+    def _update_repo_progress(self, current: int, total: int) -> None:
+        if self.sender() is self.repo_thread and total > 1:
+            self._show_progress(self.repo_progress_bar, current, total)
+
+    @staticmethod
+    def _show_progress(bar: QProgressBar, current: int, total: int) -> None:
+        if bar.maximum() != total:
+            bar.setRange(0, total)
+        bar.setFormat(PROGRESS_COUNT_FORMAT)
+        bar.setValue(current)
 
     def on_analysis_finished(self, success: bool, filepath_or_error: str) -> None:
         sender_thread = self.sender()
@@ -1501,47 +1788,73 @@ class VtotalscanGUI(QMainWindow):
 
         if filepath_or_error == "CANCELLED":
             pass
+        elif filepath_or_error == REPORT_NOT_SAVED:
+            self._update_api_usage()
+            self._keep_results(results, sender_thread)
+            report_path = str(getattr(sender_thread, "save_path", "") or getattr(sender_thread, "filepath", ""))
+            self.log(T("report_not_saved_log", path=report_path))
+            show_plain_message(
+                self, QMessageBox.Warning, T("report_not_saved_title"), T("report_not_saved_text", path=report_path),
+            )
         elif success:
             self._update_api_usage()
-            
-            if results:
-                if 'ips' in results or 'urls' in results: self.last_ioc_results = results
-                elif 'repositories' in results:
-                    self.last_repo_results = results
-                    findings_count, review_count = self.results_panel.show_repo_results(results)
-                    self.log(T("repo_findings_logged", findings=findings_count, review=review_count))
-                    self.tab_view_results.setCurrentWidget(self.results_panel)
-                elif 'files' in results: self.last_file_results = results
-            
-            if any([self.last_ioc_results, self.last_file_results, self.last_repo_results]):
-                self.btn_ai_summary.setEnabled(True)
-                self.btn_ai_summary_pdf.setEnabled(True)
-
-            self.log(f"Relatório salvo em: {filepath_or_error}")
+            self._keep_results(results, sender_thread)
+            self.log(T("report_saved_log", path=filepath_or_error))
 
             msg_box = QMessageBox(self)
             msg_box.setWindowTitle(T("analysis_finished_title"))
             msg_box.setTextFormat(Qt.RichText)
             report_path = Path(filepath_or_error)
-            msg_box.setText(T("analysis_finished_text").format(
+            unread_count = len(self.results_panel.unread_repositories) if results and 'repositories' in results else 0
+            failed_count = len(failed_targets(results or {}))
+            if unread_count or failed_count:
+                msg_box.setIcon(QMessageBox.Warning)
+            if unread_count:
+                finished_text = T("analysis_finished_unread_text")
+            elif failed_count:
+                finished_text = T("analysis_finished_failed_targets_text")
+            else:
+                finished_text = T("analysis_finished_text")
+            msg_box.setText(finished_text.format(
+                count=unread_count or failed_count,
+                total=len(target_entries(results or {})),
                 report_path=report_path.as_uri(),
-                report_path_text=report_path
+                report_path_text=html.escape(str(report_path))
             ))
             msg_box.exec()
         else:
             if filepath_or_error == "NO_TARGETS":
-                QMessageBox.warning(self, "Aviso", T("error_no_results"))
+                QMessageBox.warning(self, T("warning_title"), T("error_no_results"))
                 self.log(T("error_no_results"))
             elif filepath_or_error == "NO_VALID_FILES":
-                QMessageBox.warning(self, "Aviso", T("error_no_results"))
+                QMessageBox.warning(self, T("warning_title"), T("error_no_results"))
                 self.log(T("error_no_results"))
             else:
                 user_msg = self._map_error_to_guidance(filepath_or_error)
                 self.log(f"{filepath_or_error}")
-                QMessageBox.critical(self, "Erro", user_msg)
+                show_plain_message(self, QMessageBox.Critical, T("error_title"), user_msg)
         
         self._set_ui_for_analysis(False)
                 
+
+    def _keep_results(self, results: Optional[Dict[str, Any]], worker: Optional[QObject]) -> None:
+        if not results:
+            return
+        for target, reason in failed_targets(results):
+            self.log(T("target_not_analysed_logged", target=target, reason=reason))
+        if 'ips' in results or 'urls' in results:
+            self.last_ioc_results = results
+        elif 'repositories' in results:
+            self.last_repo_results = results
+            findings_count, review_count = self.results_panel.show_repo_results(
+                results, getattr(worker, "repo_urls", None),
+            )
+            self.log(T("repo_findings_logged", findings=findings_count, review=review_count))
+            for unread_url, _ in self.results_panel.unread_repositories:
+                self.log(T("repo_unread_logged", repo=unread_url))
+            self.tab_view_results.setCurrentWidget(self.results_panel)
+        elif 'files' in results:
+            self.last_file_results = results
 
     def _map_error_to_guidance(self, error_msg: str) -> str:
         lower = error_msg.lower()
@@ -1554,16 +1867,18 @@ class VtotalscanGUI(QMainWindow):
         return f"{error_msg}\n\n{T('error_no_results')}"
 
     def _initiate_ai_summary(self, generate_pdf: bool) -> None:
+        if self._ai_busy or (self.ai_thread is not None and self.ai_thread.isRunning()):
+            return
         if not any([self.last_ioc_results, self.last_file_results, self.last_repo_results]):
-            QMessageBox.warning(self, "Aviso", "Realize uma análise primeiro."); return
-            
+            QMessageBox.warning(self, T("warning_title"), T("run_analysis_first_text")); return
+
+        if not self._models_ready:
+            QMessageBox.warning(self, T("ai_config_invalid_title"), T("ai_config_invalid_text")); return
+
         selected_model_text = self.selected_model.currentText()
-        if "Erro:" in selected_model_text or "não encontrado" in selected_model_text:
-            QMessageBox.warning(self, "Configuração de IA Inválida", "Verifique as Configurações."); return
-            
         filepath = ""
         if generate_pdf:
-            filepath, _ = QFileDialog.getSaveFileName(self, "Salvar Resumo em PDF", "Resumo_IA.pdf", "Arquivos PDF (*.pdf)")
+            filepath, _ = QFileDialog.getSaveFileName(self, T("save_pdf_summary_title"), T("default_pdf_summary_name"), T("pdf_file_filter"))
             if not filepath: return
                 
         combined_results = {
@@ -1572,52 +1887,88 @@ class VtotalscanGUI(QMainWindow):
             "files": self.last_file_results.get('files', {}) if self.last_file_results else {},
             "repositories": self.last_repo_results.get('repositories', []) if self.last_repo_results else []
         }
-        self.btn_ai_summary.setEnabled(False)
-        self.btn_ai_summary_pdf.setEnabled(False)
+        self._ai_busy = True
+        self._refresh_ai_buttons()
+
+        self.ai_summary_box.setPlainText(T("ai_pdf_running") if generate_pdf else T("ai_summary_running"))
         
-        self.ai_summary_box.setPlainText("Analisando com IA..." if not generate_pdf else "Gerando PDF com IA...")
-        
-        self.ai_thread = AISummaryWorker(combined_results, selected_model_text)
+        self.ai_thread = AISummaryWorker(combined_results, selected_model_text, self._results_generation, filepath)
         self.ai_thread.log_message.connect(self.log)
         self.ai_thread.status_popup.connect(self.show_status_popup)
+        self.ai_thread.finished.connect(self._on_ai_summary_ready)
+        self.ai_thread.failed.connect(self._on_ai_summary_failed)
+        start_tracked(self.ai_thread)
 
-        if generate_pdf:
-            self.ai_thread.finished.connect(lambda summary: self.on_ai_finished_pdf(summary, filepath))
+    def _current_ai_worker(self) -> Optional[AISummaryWorker]:
+        worker = self.sender()
+        if worker is not self.ai_thread or not isinstance(worker, AISummaryWorker):
+            return None
+        if worker.is_cancelled() or worker.generation != self._results_generation:
+            return None
+        return worker
+
+    def _on_ai_summary_ready(self, summary: str) -> None:
+        worker = self._current_ai_worker()
+        if worker is None:
+            return
+        if worker.pdf_path:
+            self.on_ai_finished_pdf(summary, worker.pdf_path, worker.analysis_data)
         else:
-            self.ai_thread.finished.connect(self.on_ai_finished_text)
-        self.ai_thread.start()
+            self.on_ai_finished_text(summary)
+
+    def _on_ai_summary_failed(self, detail: str) -> None:
+        if self._current_ai_worker() is None:
+            return
+        self._ai_busy = False
+        self.ai_summary_box.clear()
+        self._refresh_ai_buttons()
+        if detail:
+            self.log(T("ai_summary_failed_log", detail=detail))
+        show_plain_message(self, QMessageBox.Warning, T("ai_summary_failed_title"), T("ai_summary_failed_text"))
 
     def on_ai_finished_text(self, summary: str) -> None:
         self.ai_summary_box.setPlainText(summary)
         self.tab_view_results.setCurrentWidget(self.ai_summary_box)
-        self.btn_ai_summary.setEnabled(True)
-        self.btn_ai_summary_pdf.setEnabled(True)
+        self._ai_busy = False
+        self._refresh_ai_buttons()
 
-    def on_ai_finished_pdf(self, summary: str, filepath: str) -> None:
+    def on_ai_finished_pdf(self, summary: str, filepath: str, analysis_data: Dict[str, Any]) -> None:
         try:
             reporter = ReportGenerator(
-                ip_results=self.last_ioc_results.get('ips', {}) if self.last_ioc_results else {},
-                url_results=self.last_ioc_results.get('urls', {}) if self.last_ioc_results else {},
-                file_results=self.last_file_results.get('files', {}) if self.last_file_results else {},
-                repo_results=self.last_repo_results.get('repositories', []) if self.last_repo_results else []
+                ip_results=analysis_data.get('ips', {}),
+                url_results=analysis_data.get('urls', {}),
+                file_results=analysis_data.get('files', {}),
+                repo_results=analysis_data.get('repositories', []),
             )
             reporter.generate_pdf_summary(filepath, summary)
-            self.log(f"Resumo PDF salvo em: {filepath}")
+            self.log(T("pdf_summary_saved_log", path=filepath))
             msg_box = QMessageBox(self); msg_box.setWindowTitle(T("analysis_finished_title"))
             msg_box.setTextFormat(Qt.RichText)
-            msg_box.setText(f"<p>PDF gerado!</p><p>Salvo em:<br><a href='{Path(filepath).as_uri()}'>{filepath}</a></p>")
+            msg_box.setText(T("pdf_summary_done_html", report_path=Path(filepath).as_uri(), report_path_text=html.escape(filepath)))
             msg_box.exec()
             self.ai_summary_box.setPlainText(summary)
             self.tab_view_results.setCurrentWidget(self.ai_summary_box)
         except Exception as e:
             logging.error(f"Falha ao gerar o relatório em PDF: {e}", exc_info=True)
-            QMessageBox.critical(self, "Erro", f"Ocorreu um erro ao gerar o relatório em PDF:\n{e}")
+            show_plain_message(self, QMessageBox.Critical, T("error_title"), T("pdf_summary_failed_text", detail=e))
         finally:
-            self.btn_ai_summary.setEnabled(True)
-            self.btn_ai_summary_pdf.setEnabled(True)
+            self._ai_busy = False
+            self._refresh_ai_buttons()
 
-def main():
-    """Função principal para iniciar a aplicação GUI."""
+def print_version() -> None:
+    stream = sys.stdout
+    if stream is None:
+        return
+    with suppress(OSError, ValueError):
+        stream.write(f"ThreatDeflect {__version__}\n")
+        stream.flush()
+
+
+def main() -> int:
+    if any(argument in VERSION_FLAGS for argument in sys.argv[1:]):
+        print_version()
+        return 0
+
     setup_logging()
     logging.info("Aplicação ThreatDeflect (GUI) iniciada.")
 
@@ -1633,8 +1984,9 @@ def main():
     gui = VtotalscanGUI()
     gui.resize(1200, 840)
     gui.show()
-    sys.exit(app.exec())
+    finish_process(app.exec())
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

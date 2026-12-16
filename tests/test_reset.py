@@ -9,8 +9,9 @@ from keyring.backends import fail
 from keyring.errors import PasswordDeleteError
 from typer.testing import CliRunner
 
+from threatdeflect.api.api_client import ApiClient
 from threatdeflect.utils.reset import API_KEY_NAMES, reset_local_data
-from threatdeflect.utils.utils import KEYRING_SERVICE, get_config_dir
+from threatdeflect.utils.utils import KEYRING_SERVICE, get_config_dir, get_log_path
 
 
 class MemoryKeyring(KeyringBackend):
@@ -188,3 +189,40 @@ def test_cli_reset_declined_keeps_everything(home: Path, memory_keyring: MemoryK
     assert result.exit_code == 1
     assert memory_keyring.store == {(KEYRING_SERVICE, "shodan_api_key"): "sh"}
     assert (config_dir / "settings.ini").exists()
+
+
+BROKEN_SETTINGS = {
+    "percent_in_value": "[General]\nlog_path = /tmp/100%done/app.log\n",
+    "missing_section_header": "log_path = /tmp/app.log\n",
+    "duplicated_section": "[General]\nlanguage = pt_br\n[General]\nlanguage = en_us\n",
+    "not_text": "[General]\nlog_path = \udcff\udcfe\n",
+}
+
+
+@pytest.mark.parametrize("content", list(BROKEN_SETTINGS.values()), ids=list(BROKEN_SETTINGS))
+def test_reset_removes_a_settings_file_that_cannot_be_parsed(home: Path, memory_keyring: MemoryKeyring, content: str) -> None:
+    memory_keyring.set_password(KEYRING_SERVICE, "virustotal_api_key", "vt")
+    config_dir = _write_settings()
+    (config_dir / "settings.ini").write_bytes(content.encode("utf-8", "surrogateescape"))
+
+    report = reset_local_data()
+
+    assert report.ok
+    assert report.keys_removed == ["virustotal_api_key"]
+    assert not config_dir.exists()
+
+
+@pytest.mark.parametrize("content", list(BROKEN_SETTINGS.values()), ids=list(BROKEN_SETTINGS))
+def test_log_path_falls_back_when_settings_cannot_be_parsed(home: Path, content: str) -> None:
+    config_dir = get_config_dir()
+    (config_dir / "settings.ini").write_bytes(content.encode("utf-8", "surrogateescape"))
+
+    assert get_log_path() == home / "threatdeflect.log"
+
+
+@pytest.mark.parametrize("content", list(BROKEN_SETTINGS.values()), ids=list(BROKEN_SETTINGS))
+def test_api_client_starts_when_settings_cannot_be_parsed(home: Path, memory_keyring: MemoryKeyring, content: str) -> None:
+    config_dir = get_config_dir()
+    (config_dir / "settings.ini").write_bytes(content.encode("utf-8", "surrogateescape"))
+
+    assert ApiClient().ai_endpoint is None

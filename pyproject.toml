@@ -5,20 +5,46 @@ build-backend = "maturin"
 [project]
 name = "threatdeflect"
 version = "3.5.2"
-description = "Ferramenta de análise de ameaças com interfaces GUI e CLI e hybrid Rust engine."
+description = "Secret and threat scanner for repositories, IOCs and files, with GUI and CLI and a Rust engine."
+readme = "README.en.md"
+license = {text = "GPL-3.0-only"}
 authors = [{name = "DevGreick", email = "seczeror.ocelot245@passmail.net"}]
 requires-python = ">=3.11"
-dependencies = [
-    "typer[standard]", 
-    "rich",
-    "PySide6",
-    "keyring",
-    "requests",
-    "xlsxwriter",
-    "reportlab",
-    "PyYAML",
-    "urllib3"
+keywords = ["security", "secrets", "secret-scanning", "ioc", "threat-intelligence", "sarif"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Rust",
+    "Topic :: Security",
 ]
+dependencies = [
+    "typer>=0.24,<1",
+    "rich>=14,<15",
+    "PySide6>=6.10,<7",
+    "keyring>=25,<26",
+    "requests>=2.32,<3",
+    "xlsxwriter>=3.2,<4",
+    "reportlab>=4.4,<5",
+    "PyYAML>=6,<7",
+]
+
+[project.urls]
+Homepage = "https://github.com/DevGreick/ThreatDeflect"
+Documentation = "https://devgreick.github.io/ThreatDeflect/"
+Repository = "https://github.com/DevGreick/ThreatDeflect"
+Issues = "https://github.com/DevGreick/ThreatDeflect/issues"
+Changelog = "https://github.com/DevGreick/ThreatDeflect/releases"
 
 [tool.maturin]
 python-source = "."
@@ -30,3 +56,7 @@ features = ["pyo3/extension-module"]
 [project.scripts]
 threatdeflect-gui = "threatdeflect.ui.main_gui:main"
 threatdeflect = "threatdeflect.cli.main:app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyside6"

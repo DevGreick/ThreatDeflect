@@ -1,4 +1,5 @@
 import base64
+import codecs
 import fnmatch
 import hashlib
 import json
@@ -24,12 +25,12 @@ from threatdeflect.core.prompt_builder import UNTRUSTED_RULE, untrusted_field
 from threatdeflect.utils.utils import resource_path
 
 try:
-    from threatdeflect_rs import RustAnalyzer, file_context, is_secret_like, is_trusted_installer, list_files
+    from threatdeflect_rs import RustAnalyzer, file_context, is_secret_like, is_trusted_installer, walk_files
 except ImportError as e:
     logging.critical(f"Falha ao importar threatdeflect_rs: {e}")
     raise
 
-ENGINE_VERSION = "precision-2"
+ENGINE_VERSION = "precision-4"
 IGNORE_FILE_NAME = ".threatdeflectignore"
 LOCAL_MAX_FILE_SIZE = 1_048_576
 KEY_SNIFF_MAX_SIZE = 65_536
@@ -45,9 +46,18 @@ OFFLINE_NOTE = "Modo offline: dependências e URLs não foram consultadas no OSV
 SUSPICIOUS_RULE_WORDS = re.compile(
     r"(?i)\b(?:command|execution|c2|loading|injection|hook|mount|deserialization)\b"
 )
+RISK_SEVERITY_BASE: Dict[str, int] = {"CRITICAL": 85, "HIGH": 65, "MEDIUM": 40, "LOW": 12}
+RISK_SEVERITY_CEILING: Dict[str, int] = {"CRITICAL": 100, "HIGH": 90, "MEDIUM": 70, "LOW": 40}
+EXACT_VERSION = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.+-]+)?$")
+VERSION_NUMBER = re.compile(r"\d+(?:\.\d+)*(?:[-+.][0-9A-Za-z.+-]+)?")
+REQUIREMENT_EXTRAS = re.compile(r"\[[^\]\[]*\]")
+REQUIREMENT_LINE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(.*)$")
+REQUIREMENT_PIN = re.compile(r"^===?\s*([0-9A-Za-z][0-9A-Za-z.!+_-]*)$")
+YARN_VERSION = re.compile(r'^version:?\s+"?([^"\s]+)"?$')
 SIGNAL_TYPES = frozenset({"High Entropy String", "Suspicious JS Keyword"})
 STRONG_EXECUTION_TYPES = frozenset({
     "Remote Code Loading", "Encoded Payload Execution", "Obfuscated JavaScript", "Remote Script Execution",
+    "LOLBin Remote Execution", "PowerShell Encoded",
 })
 HIDDEN_IOC_TYPES = frozenset({
     "Hidden IOC (Base64)", "Hidden IOC (Hex)", "Hidden IOC (URL Encoded)", "Hidden IOC (Char Array)",
@@ -58,6 +68,7 @@ REVEALABLE_TYPES = frozenset({
     "NPM Dangerous Hook", "SSH Key Injection", "Crontab Injection", "Sensitive File Access",
     "Tunnel Service URL", "Unsafe Deserialization", "Remote Code Loading", "Paste Service C2",
     "Trojan Source", "Invisible Whitespace", "Obfuscated JavaScript", "Suspicious JS Keyword",
+    "LOLBin Remote Execution", "Credential Exfiltration",
     "Hidden IOC (Base64)", "Hidden IOC (Hex)", "Hidden IOC (Char Array)",
 })
 
@@ -72,8 +83,11 @@ DOWNLOADER_WORD = re.compile(r"(?i)\b(curl|wget|fetch)\b")
 PIPED_SHELL = re.compile(r"(?i)\s*(?:sudo\s+)?(sh|bash|zsh|node|python[23]?)\b")
 URL_PATTERN = re.compile(r"https?://[^\s'\"|;)]+")
 LOCAL_HOOK_SCRIPT = re.compile(
-    r"\b(?:node|sh|bash|python3?|ruby|perl)\s+(?:-\S+\s+)*([\w./-]+\.(?:js|cjs|mjs|sh|py|rb|pl))\b"
+    r"\b(?:node|sh|bash|python3?|ruby|perl)\s+(?:-\S+\s+){0,8}([\w./-]+\.(?:js|cjs|mjs|sh|py|rb|pl))\b"
 )
+MAX_HOOK_COMMAND = 8192
+HOOK_SEGMENT_SPLIT = re.compile(r"\s*(?:;|&&|\|\||\n)\s*")
+HOOK_COMMENT = re.compile(r"(?:^|\s)#.*$")
 HOOK_REVIEW_CONFIDENCE = 0.5
 HOOK_ESCALATED_CONFIDENCE = 0.85
 
@@ -86,7 +100,7 @@ NON_SECRET_KEY_NAME = re.compile(r"(?i)(_file$|_path$|_url_template|_length$|_tt
 CONFIG_LINE = re.compile(r"^\s*(?:-\s+)?(?:export\s+)?([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(.+)$")
 I18N_HINTS = ("messages", "/i18n/", "/locale", "/lang/", "translation", "strings")
 YAML_DOCUMENT_SPLIT = re.compile(r"(?m)^---(?:[ \t][^\n]*)?$")
-K8S_SECRET_KIND = re.compile(r"(?m)^\s*(?:-\s+)?kind:\s*[\"']?Secret[\"']?\s*$")
+K8S_SECRET_KIND = re.compile(r"(?m)^[ \t]*(?:-[ \t]+)?kind:[ \t]*[\"']?Secret[\"']?[ \t]*$")
 K8S_DATA_HEADER = re.compile(r"^(\s*)(?:-\s+)?(data|stringData):\s*$")
 K8S_DATA_ENTRY = re.compile(r"^(\s+)([A-Za-z0-9_.\-]+):\s*[\"']?([^\"'\s#]+)[\"']?\s*$")
 CONFIG_YAML_PREFIXES = (
@@ -100,13 +114,13 @@ CREDENTIAL_FILE_PATTERNS: Dict[str, re.Pattern] = {
     ".pgpass": re.compile(r"(?m)^[^:#\s]+:[^:\s]*:[^:\s]*:[^:\s]+:(\S+)$"),
     ".htpasswd": re.compile(r"(?m)^[^:\s]+:((?:\$apr1\$|\$2[aby]\$|\{SHA\}|\$5\$|\$6\$)\S+)"),
     ".npmrc": re.compile(r"(?i)(?:_authToken|_password|_auth)\s*=\s*(\S+)"),
-    ".pypirc": re.compile(r"(?im)^\s*password\s*[=:]\s*(\S+)"),
+    ".pypirc": re.compile(r"(?im)^[ \t]*password[ \t]*[=:][ \t]*(\S+)"),
     ".s3cfg": re.compile(r"(?i)secret_key\s*=\s*(\S+)"),
     ".boto": re.compile(r"(?i)aws_secret_access_key\s*=\s*(\S+)"),
     "credentials": re.compile(r"(?i)aws_secret_access_key\s*=\s*(\S+)"),
-    "kubeconfig": re.compile(r"(?im)^\s*(?:token|client-key-data|password)\s*:\s*(\S+)"),
-    "kube_config": re.compile(r"(?im)^\s*(?:token|client-key-data|password)\s*:\s*(\S+)"),
-    "kubeconfig.yaml": re.compile(r"(?im)^\s*(?:token|client-key-data|password)\s*:\s*(\S+)"),
+    "kubeconfig": re.compile(r"(?im)^[ \t]*(?:-[ \t]+)?(?:token|client-key-data|password)[ \t]*:[ \t]*(\S+)"),
+    "kube_config": re.compile(r"(?im)^[ \t]*(?:-[ \t]+)?(?:token|client-key-data|password)[ \t]*:[ \t]*(\S+)"),
+    "kubeconfig.yaml": re.compile(r"(?im)^[ \t]*(?:-[ \t]+)?(?:token|client-key-data|password)[ \t]*:[ \t]*(\S+)"),
     "master.key": re.compile(r"^([a-f0-9]{32})\s*$"),
 }
 ALWAYS_SENSITIVE_FILES = {
@@ -115,7 +129,28 @@ ALWAYS_SENSITIVE_FILES = {
     ".irb_history": "MEDIUM", "terraform.tfstate": "HIGH", "terraform.tfstate.backup": "HIGH",
 }
 
-LONG_TOKEN = re.compile(r"[A-Za-z0-9+/=_\-.]{12,}+(?!…)")
+LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9+/=_\-.])[A-Za-z0-9+/=_\-.]{12,}+(?!…)")
+TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=_-."
+CONTEXT_WINDOW = 2000
+CONTEXT_MARGIN = 240
+READ_BATCH_SIZE = 64
+BINARY_SAMPLE_SIZE = 8192
+NOTE_NAME_LIMIT = 3
+IGNORED_BY_DEFAULT = "default"
+IGNORED_AS_DEPENDENCY = "dependency"
+IGNORED_BY_FORMAT = "format"
+DEPENDENCY_CACHE_DIRS = frozenset({
+    "/node_modules/", "/bower_components/", "/jspm_packages/", "/web_modules/", "/lib/site-packages/",
+    "/lib64/site-packages/", "/site-packages/", "/dist-packages/", "/__pycache__/", "/.pytest_cache/",
+    "/.mypy_cache/", "/.ruff_cache/", "/.tox/", "/.eggs/", "/.git/", "/.svn/", "/.hg/", "/.bzr/",
+    "/.gradle/", "/.m2/", "/ios/pods/", "/.terraform/", "/.venv/", "/venv/", "/virtualenv/",
+})
+SCRIPT_FILE_NAMES = frozenset({
+    "configure", "gradlew", "mvnw", "pkgbuild", "apkbuild", "install", "bootstrap", "setup", "entrypoint",
+    ".bashrc", ".zshrc", ".profile", ".bash_profile", ".zprofile", ".zshenv", "gnumakefile", "binding.gyp",
+})
+SCRIPT_PATH_MARKERS = ("/.husky/", "/.git/hooks/", "/.githooks/", "/.git-hooks/")
+UNSAFE_NOTE_CHARS = re.compile(r"[^\w./ @+\-]")
 PEM_HEADER = re.compile(r"-----BEGIN [A-Z ]+-----")
 KNOWN_TOKEN = re.compile(
     r"\b(?:gh[pousr]_|github_pat_|glpat-|xox[baprs]-|[sr]k_live_|sk-|AKIA|ASIA|AIza|npm_|pypi-|hf_|SG\.)"
@@ -152,6 +187,108 @@ def read_local_file(path: str, max_size: int = LOCAL_MAX_FILE_SIZE) -> Optional[
         os.close(descriptor)
     data = b"".join(chunks)
     return data if len(data) <= max_size else None
+
+
+def decode_source(raw: bytes) -> Optional[str]:
+    if raw.startswith(codecs.BOM_UTF8):
+        return raw[len(codecs.BOM_UTF8):].decode("utf-8", errors="replace")
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16", errors="replace")
+    sample = raw[:BINARY_SAMPLE_SIZE]
+    nul_count = sample.count(0)
+    if not nul_count:
+        return raw.decode("utf-8", errors="replace")
+    if nul_count * 4 >= len(sample):
+        even, odd = sample[0::2].count(0), sample[1::2].count(0)
+        if odd * 5 >= nul_count * 4 and even * 20 <= nul_count:
+            return raw.decode("utf-16-le", errors="replace")
+        if even * 5 >= nul_count * 4 and odd * 20 <= nul_count:
+            return raw.decode("utf-16-be", errors="replace")
+        return None
+    if nul_count > max(8, len(sample) // 100):
+        return None
+    return raw.replace(b"\x00", b" ").decode("utf-8", errors="replace")
+
+
+def context_window(source_line: str, match: str) -> str:
+    if len(source_line) <= CONTEXT_WINDOW:
+        return source_line
+    position = source_line.find(match[:64]) if match else -1
+    start = max(0, position - CONTEXT_MARGIN)
+    end = min(len(source_line), start + CONTEXT_WINDOW)
+    window = source_line[start:end]
+    if start > 0:
+        window = window.lstrip(TOKEN_ALPHABET)
+    if end < len(source_line):
+        window = window.rstrip(TOKEN_ALPHABET)
+    return window
+
+
+def ranged_dependency(name: str, spec: Any) -> Dict[str, Any]:
+    text = spec.strip() if isinstance(spec, str) else ""
+    if EXACT_VERSION.match(text):
+        return {"name": name, "version": text.lstrip("v")}
+    lower_bound = None if any(mark in text for mark in ":/") else VERSION_NUMBER.search(text)
+    return {"name": name, "version": lower_bound.group(0) if lower_bound else "", "pinned": False}
+
+
+def requirement_dependency(line: str) -> Optional[Dict[str, Any]]:
+    text = REQUIREMENT_EXTRAS.sub("", line.split(" #")[0].split(";")[0]).rstrip("\\").strip()
+    if " @ " in text:
+        name = text.split(" @ ")[0].strip()
+        return {"name": name, "version": "", "pinned": False} if name else None
+    match = REQUIREMENT_LINE.match(text)
+    if not match or "://" in text:
+        return None
+    name, spec = match.group(1), match.group(2).strip()
+    if pin := REQUIREMENT_PIN.match(spec):
+        return {"name": name, "version": pin.group(1)}
+    lower_bound = VERSION_NUMBER.search(spec)
+    return {"name": name, "version": lower_bound.group(0) if lower_bound else "", "pinned": False}
+
+
+def yarn_dependencies(content: str) -> List[Dict[str, Any]]:
+    found: List[Dict[str, Any]] = []
+    current = ""
+    for line in content.splitlines():
+        if line and not line[0].isspace() and not line.startswith("#"):
+            key = line.rstrip(":").split(",")[0].strip().strip('"')
+            name = key.rsplit("@", 1)[0] if "@" in key[1:] else key
+            current = "" if name == "__metadata" else name
+        elif current and (version := YARN_VERSION.match(line.strip())):
+            found.append({"name": current, "version": version.group(1)})
+            current = ""
+    return found
+
+
+def clean_dependency(entry: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(entry, dict):
+        return None
+    name, version = entry.get("name"), entry.get("version", "")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    if isinstance(version, (int, float)) and not isinstance(version, bool):
+        version = str(version)
+    elif not isinstance(version, str):
+        version = ""
+    cleaned: Dict[str, Any] = {"name": name.strip(), "version": version.strip()}
+    if entry.get("pinned") is False:
+        cleaned["pinned"] = False
+    return cleaned
+
+
+def stable_order(item: Dict[str, Any]) -> Tuple[str, int, str, str]:
+    return (
+        str(item.get("file") or ""), int(item.get("line") or 0), str(item.get("type") or ""),
+        str(item.get("fingerprint") or item.get("description") or ""),
+    )
+
+
+def sample_names(paths: List[str]) -> str:
+    ordered = sorted(set(paths))
+    shown = ", ".join(UNSAFE_NOTE_CHARS.sub("?", path)[:80] for path in ordered[:NOTE_NAME_LIMIT])
+    extra = len(ordered) - NOTE_NAME_LIMIT
+    return f"{shown} e mais {extra}" if extra > 0 else shown
 
 
 def display_path(path: str) -> str:
@@ -248,6 +385,15 @@ class RepositoryAnalyzer:
         self.repo_ignore_digest = "none"
         self.repo_hidden_files = 0
         self.repo_hidden_findings = 0
+        self.inline_suppressed_findings = 0
+        self.default_hidden: Dict[str, Dict[str, Any]] = {}
+        self.dependency_files_skipped = 0
+        self.dependency_dirs: List[str] = []
+        self.oversized_paths: List[str] = []
+        self.binary_paths: List[str] = []
+        self.fetch_failed_paths: List[str] = []
+        self.failed_files = 0
+        self.rules_digest = "none"
         self.git_hidden_paths: List[str] = []
         self.results: Dict[str, Any] = {
             "url": repo_url, "risk_score": 0, "findings": [], "review": [], "notes": [],
@@ -261,6 +407,7 @@ class RepositoryAnalyzer:
         self.ignore_files: List[str] = []
         self.interesting_extensions: List[str] = []
         self.sensitive_filenames: List[str] = []
+        self.sensitive_paths: List[str] = []
         self.dependency_files: List[str] = []
         self.dependency_files_lower: Set[str] = set()
         self.severity_map: Dict[str, str] = {}
@@ -275,13 +422,16 @@ class RepositoryAnalyzer:
     def _load_config_from_yaml(self) -> None:
         try:
             rules_path = resource_path('rules.yaml')
-            with open(rules_path, 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
+            with open(rules_path, 'rb') as f:
+                raw_rules = f.read()
+            self.rules_digest = hashlib.sha256(raw_rules).hexdigest()[:16]
+            config = yaml.safe_load(raw_rules.decode('utf-8'))
 
             self.ignore_dirs = [d.lower() for d in config.get('ignore_patterns', {}).get('directories', [])]
             self.ignore_files = [f.lower() for f in config.get('ignore_patterns', {}).get('files', [])]
             self.interesting_extensions = config.get('file_scan_targets', {}).get('interesting_extensions', [])
             self.sensitive_filenames = [f.lower() for f in config.get('file_scan_targets', {}).get('sensitive_filenames', [])]
+            self.sensitive_paths = [entry for entry in self.sensitive_filenames if '/' in entry]
             self.dependency_files = config.get('file_scan_targets', {}).get('dependency_files', [])
             self.dependency_files_lower = {d.lower() for d in self.dependency_files}
             self.severity_map = config.get('severity_map', {})
@@ -293,7 +443,7 @@ class RepositoryAnalyzer:
                 pattern = rule.get('pattern')
                 if not rule_id or not pattern:
                     continue
-                if SUSPICIOUS_RULE_WORDS.search(rule_id):
+                if rule.get('kind') == 'behavior' or SUSPICIOUS_RULE_WORDS.search(rule_id):
                     suspicious_map[rule_id] = pattern
                 else:
                     rules_map[rule_id] = pattern
@@ -301,8 +451,8 @@ class RepositoryAnalyzer:
             self.rust_analyzer = RustAnalyzer(rules_map, suspicious_map)
 
         except Exception as e:
-            logging.error(f"FALHA CRITICA: Erro ao configurar analisador: {e}", exc_info=True)
-            raise ValueError("Falha na inicializacao da configuracao ou do Rust engine.") from e
+            logging.error(f"Falha crítica ao configurar o analisador: {e}", exc_info=True)
+            raise ValueError("Falha na inicialização da configuração ou do engine Rust.") from e
 
     def _update_status(self, message: str) -> None:
         if self.status_callback:
@@ -351,35 +501,49 @@ class RepositoryAnalyzer:
                 f"só os {MAX_REPO_IGNORE_GLOBS} primeiros foram aplicados."
             )
 
-    def _is_builtin_ignored(self, path: str, name_lower: str) -> bool:
+    def _builtin_ignore_reason(self, path: str, name_lower: str) -> str:
         normalized = "/" + path.replace("\\", "/").lower()
-        if any(pattern in normalized for pattern in self.ignore_dirs):
-            return True
+        if any(marker in normalized for marker in SCRIPT_PATH_MARKERS):
+            return ""
+        hits = [pattern for pattern in self.ignore_dirs if pattern in normalized]
+        if any(pattern in DEPENDENCY_CACHE_DIRS for pattern in hits):
+            return IGNORED_AS_DEPENDENCY
+        if hits:
+            return IGNORED_BY_DEFAULT
         if name_lower not in self.dependency_files_lower and name_lower not in self.sensitive_filenames:
             for entry in self.ignore_files:
                 if name_lower == entry or (entry.startswith(".") and name_lower.endswith(entry)):
-                    return True
-        return False
+                    return IGNORED_BY_DEFAULT if entry.endswith(".js") else IGNORED_BY_FORMAT
+        return ""
+
+    def _is_builtin_ignored(self, path: str, name_lower: str) -> bool:
+        reason = self._builtin_ignore_reason(path, name_lower)
+        return bool(reason) and (reason != IGNORED_BY_DEFAULT or self.trust_repo_ignores)
 
     def _is_repo_ignored(self, path: str) -> bool:
         return any(fnmatch.fnmatch(path, glob) or fnmatch.fnmatch(path, glob.rstrip("/") + "/*") for glob in self.ignore_globs)
 
     def _is_inspectable(self, name: str, path: str = "") -> bool:
         name_lower = name.lower()
+        path_lower = "/" + path.replace("\\", "/").lower()
         return (
             any(name_lower.endswith(ext.lower()) for ext in self.interesting_extensions)
             or name in self.dependency_files
             or name_lower in self.sensitive_filenames
+            or name_lower in SCRIPT_FILE_NAMES
+            or any(path_lower.endswith("/" + entry) for entry in self.sensitive_paths)
+            or any(marker in path_lower for marker in SCRIPT_PATH_MARKERS)
             or name_lower.startswith(".env")
             or is_container_build_file(name_lower)
-            or "/.ssh/" in "/" + path.replace("\\", "/").lower()
+            or "/.ssh/" in path_lower
         )
 
     def _may_hold_private_key(self, file_info: Dict[str, Any]) -> bool:
         return file_info.get("platform") == "local" and 0 < file_info.get("size", 0) <= KEY_SNIFF_MAX_SIZE
 
     def _cache_scope(self) -> str:
-        return hashlib.sha256(f"{ENGINE_VERSION}|{self.repo_ignore_digest}".encode("utf-8")).hexdigest()[:16]
+        parts = (ENGINE_VERSION, self.rules_digest, self.repo_ignore_digest, str(int(self.trust_repo_ignores)))
+        return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:16]
 
     def _fingerprint(self, finding_type: str, file_path: str, match: str) -> str:
         return hashlib.sha256(f"{finding_type}|{file_path}|{match}".encode("utf-8", "replace")).hexdigest()[:16]
@@ -405,7 +569,9 @@ class RepositoryAnalyzer:
         header = PEM_HEADER.search(match) if finding["type"] == "Private Key" else None
         finding["evidence"] = header.group() if header else mask_evidence(match, finding["type"], secrets)
         source_line = lines[line_number - 1] if 0 < line_number <= len(lines) else ""
-        finding["context_line"] = mask_evidence(source_line, finding["type"], secrets + [match])[:240]
+        finding["context_line"] = mask_evidence(
+            context_window(source_line, match), finding["type"], secrets + [match]
+        )[:240]
 
     def _finalize(self, finding: Dict[str, Any]) -> Dict[str, Any]:
         finding.pop("match_content", None)
@@ -482,7 +648,7 @@ class RepositoryAnalyzer:
     def _scan_k8s_secrets(
         self, content: str, file_path: str, context_name: str, multiplier: float, busy_lines: Set[int],
     ) -> List[Dict[str, Any]]:
-        if not K8S_SECRET_KIND.search(content):
+        if "kind:" not in content or not K8S_SECRET_KIND.search(content):
             return []
         findings: List[Dict[str, Any]] = []
         offset = 0
@@ -571,6 +737,17 @@ class RepositoryAnalyzer:
             }]
         return []
 
+    @staticmethod
+    def _hook_runs_payload(hook_cmd: str) -> bool:
+        for raw_segment in HOOK_SEGMENT_SPLIT.split(hook_cmd):
+            segment = HOOK_COMMENT.sub("", raw_segment).strip()
+            if not segment or not HOOK_PAYLOAD_PATTERN.search(segment):
+                continue
+            urls = URL_PATTERN.findall(segment)
+            if not urls or any(not is_trusted_installer(url) for url in urls):
+                return True
+        return False
+
     def _npm_hook_findings(self, data: Dict[str, Any], file_path: str) -> List[Dict[str, Any]]:
         findings: List[Dict[str, Any]] = []
         scripts_block = data.get('scripts', {})
@@ -592,9 +769,7 @@ class RepositoryAnalyzer:
                 continue
             if hook_name not in INSTALL_HOOKS:
                 continue
-            if HOOK_PAYLOAD_PATTERN.search(hook_cmd):
-                if urls and not untrusted_urls:
-                    continue
+            if self._hook_runs_payload(hook_cmd):
                 findings.append({
                     "severity": self.severity_map.get("NPM Dangerous Hook", "HIGH"),
                     "description": f"Hook de instalação NPM executa comando de rede/shell ('{hook_name}')",
@@ -603,7 +778,7 @@ class RepositoryAnalyzer:
                     "fingerprint": self._fingerprint("NPM Dangerous Hook", file_path, hook_cmd),
                 })
                 continue
-            if script := LOCAL_HOOK_SCRIPT.search(hook_cmd):
+            if script := LOCAL_HOOK_SCRIPT.search(hook_cmd[:MAX_HOOK_COMMAND]):
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(file_path), script.group(1)))
                 findings.append({
                     "severity": self.severity_map.get("NPM Dangerous Hook", "HIGH"),
@@ -624,41 +799,36 @@ class RepositoryAnalyzer:
         try:
             if file_name == 'package.json':
                 data = json.loads(content)
-                for section in ('dependencies', 'devDependencies'):
-                    for pkg, ver in data.get(section, {}).items():
-                        deps.append({'name': pkg, 'version': ver.lstrip('^~>=<! ') if isinstance(ver, str) else ''})
+                if not isinstance(data, dict):
+                    return local_deps, findings
                 findings.extend(self._npm_hook_findings(data, file_path))
+                for section in ('dependencies', 'devDependencies'):
+                    section_data = data.get(section)
+                    if not isinstance(section_data, dict):
+                        continue
+                    for pkg, ver in section_data.items():
+                        deps.append(ranged_dependency(pkg, ver))
             elif file_name == 'package-lock.json':
                 data = json.loads(content)
-                lock_deps = data.get('packages', {}) or data.get('dependencies', {})
-                for dep_name, dep_info in lock_deps.items():
-                    clean_name = dep_name.replace('node_modules/', '').strip()
+                lock_deps = (data.get('packages') or data.get('dependencies')) if isinstance(data, dict) else None
+                for dep_name, dep_info in (lock_deps.items() if isinstance(lock_deps, dict) else ()):
+                    clean_name = dep_name.rsplit('node_modules/', 1)[-1].strip()
                     if clean_name and isinstance(dep_info, dict):
                         deps.append({'name': clean_name, 'version': dep_info.get('version', '')})
             elif file_name == 'yarn.lock':
-                current_pkg = ''
-                for line in content.splitlines():
-                    if line and not line.startswith(' ') and not line.startswith('#'):
-                        current_pkg = line.split('@')[0].strip('"').strip()
-                    elif line.strip().startswith('version ') and current_pkg:
-                        ver = line.split('"')[1] if '"' in line else ''
-                        deps.append({'name': current_pkg, 'version': ver})
-                        current_pkg = ''
+                deps.extend(yarn_dependencies(content))
             elif file_name == 'requirements.txt':
                 for line in content.splitlines():
                     line = line.strip()
                     if not line or line.startswith('#') or line.startswith('-'):
                         continue
-                    line = re.sub(r'\[.*?\]', '', line.split(';')[0].strip())
-                    parts = re.split(r'([><=!~]+)', line, maxsplit=1)
-                    pkg = parts[0].strip()
-                    ver = parts[2].strip().lstrip('=') if len(parts) > 2 else ''
-                    if pkg:
-                        deps.append({'name': pkg, 'version': ver})
+                    if requirement := requirement_dependency(line):
+                        deps.append(requirement)
             elif file_name == 'Pipfile.lock':
                 data = json.loads(content)
                 for section in ('default', 'develop'):
-                    for pkg, info in data.get(section, {}).items():
+                    section_data = data.get(section) if isinstance(data, dict) else None
+                    for pkg, info in (section_data.items() if isinstance(section_data, dict) else ()):
                         ver = info.get('version', '').lstrip('=') if isinstance(info, dict) else ''
                         deps.append({'name': pkg, 'version': ver})
             elif file_name == 'Cargo.lock':
@@ -696,39 +866,36 @@ class RepositoryAnalyzer:
             elif file_name == 'composer.lock':
                 data = json.loads(content)
                 for section in ('packages', 'packages-dev'):
-                    for pkg_info in data.get(section, []):
-                        if name := pkg_info.get('name'):
-                            deps.append({'name': name, 'version': pkg_info.get('version', '').lstrip('v')})
+                    section_data = data.get(section) if isinstance(data, dict) else None
+                    for pkg_info in (section_data if isinstance(section_data, list) else ()):
+                        if isinstance(pkg_info, dict) and isinstance(pkg_info.get('name'), str):
+                            version = pkg_info.get('version', '')
+                            deps.append({
+                                'name': pkg_info['name'],
+                                'version': version.lstrip('v') if isinstance(version, str) else version,
+                            })
             elif file_name == 'pyproject.toml':
                 import tomllib
                 toml_data = tomllib.loads(content)
                 project = toml_data.get('project', {})
-                for dep in project.get('dependencies', []):
-                    parts = re.split(r'([><=!~]+)', dep, maxsplit=1)
-                    pkg = parts[0].strip().split('[')[0]
-                    ver = parts[2].strip().lstrip('=') if len(parts) > 2 else ''
-                    if pkg:
-                        deps.append({'name': pkg, 'version': ver})
+                declared = list(project.get('dependencies', []))
                 for dep_list in project.get('optional-dependencies', {}).values():
-                    for d in dep_list:
-                        pkg = re.split(r'[><=!~]', d, maxsplit=1)[0].strip().split('[')[0]
-                        if pkg:
-                            deps.append({'name': pkg, 'version': ''})
+                    declared.extend(dep_list)
+                for dep in declared:
+                    if isinstance(dep, str) and (requirement := requirement_dependency(dep)):
+                        deps.append(requirement)
                 poetry = toml_data.get('tool', {}).get('poetry', {})
                 for section in ('dependencies', 'dev-dependencies'):
                     for pkg_name, ver_spec in poetry.get(section, {}).items():
                         if pkg_name.lower() == 'python':
                             continue
-                        ver = ''
-                        if isinstance(ver_spec, str):
-                            ver = ver_spec.lstrip('^~>=<! ')
-                        elif isinstance(ver_spec, dict):
-                            ver = str(ver_spec.get('version', '')).lstrip('^~>=<! ')
-                        deps.append({'name': pkg_name, 'version': ver})
+                        spec = ver_spec.get('version', '') if isinstance(ver_spec, dict) else ver_spec
+                        deps.append(ranged_dependency(pkg_name, spec))
+            deps = [cleaned for cleaned in map(clean_dependency, deps) if cleaned]
             if deps:
                 local_deps[file_name] = deps
         except Exception as e:
-            logging.warning(f"Nao foi possivel analisar dependencias de {file_path}: {e}")
+            logging.warning(f"Não foi possível analisar as dependências de {file_path}: {e}")
         return local_deps, findings
 
     def _process_file_content(self, content: str, file_info: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
@@ -740,6 +907,7 @@ class RepositoryAnalyzer:
             rust_findings, rust_iocs = self.rust_analyzer.process_file_content(content, file_path, file_name)
         except Exception as e:
             logging.error(f"Erro no Rust engine ao processar {file_path}: {e}")
+            self.failed_files += 1
             return [], [], {}
 
         context_name, multiplier = file_context(file_path)
@@ -749,6 +917,9 @@ class RepositoryAnalyzer:
         has_private_key = False
 
         for f in rust_findings:
+            if f.pop("suppressed", False) and self.trust_repo_ignores:
+                self.inline_suppressed_findings += 1
+                continue
             f["severity"] = self.severity_map.get(f["type"], "LOW")
             self._prepare_rust_finding(f, lines)
             busy_lines.add(f.get("line", 0))
@@ -789,15 +960,21 @@ class RepositoryAnalyzer:
             if not eco:
                 continue
             for p in pkgs:
-                if isinstance(p, dict):
-                    all_deps.append({'pkg': p['name'], 'version': p.get('version', ''), 'eco': eco, 'file': f})
-                else:
-                    all_deps.append({'pkg': p, 'version': '', 'eco': eco, 'file': f})
+                entry = p if isinstance(p, dict) else {'name': p, 'version': ''}
+                version = entry.get('version', '') if entry.get('pinned', True) else ''
+                all_deps.append({'pkg': entry['name'], 'version': version, 'eco': eco, 'file': f})
 
         if not all_deps:
             return
 
-        self._update_status(f"Analisando vulnerabilidades em {len(all_deps)} dependencias...")
+        checked = {(d['eco'], d['pkg']) for d in all_deps if d['version']}
+        unchecked = {(d['eco'], d['pkg']) for d in all_deps if not d['version']} - checked
+        if unchecked:
+            self._add_note(
+                _count(len(unchecked), "dependência sem versão exata", "dependências sem versão exata")
+                + ": só a consulta de pacote malicioso foi feita, porque as vulnerabilidades dependem da versão."
+            )
+        self._update_status(f"Analisando vulnerabilidades em {len(all_deps)} dependências...")
 
         with cancellable_executor(max_workers=10) as executor:
             future_to_dep = {executor.submit(self.api_client.check_package_vulnerability, d['pkg'], d['eco'], d['version']): d for d in all_deps}
@@ -808,11 +985,11 @@ class RepositoryAnalyzer:
                         mal_ids = [v.get('id', 'N/A') for v in vulns if v.get('id', '').startswith('MAL-')]
                         vuln_ids = [v.get('id', 'N/A') for v in vulns if not v.get('id', '').startswith('MAL-')]
                         if mal_ids:
-                            self._add_finding(f"Dependencia maliciosa: '{dep_info['pkg']}' (IDs: {', '.join(mal_ids)})", dep_info['file'], "Malicious Dependency", confidence=1.0)
-                        if vuln_ids:
-                            self._add_finding(f"Dependencia vulneravel: '{dep_info['pkg']}' (IDs: {', '.join(vuln_ids)})", dep_info['file'], "Vulnerable Dependency", confidence=1.0)
+                            self._add_finding(f"Dependência maliciosa: '{dep_info['pkg']}' (IDs: {', '.join(mal_ids)})", dep_info['file'], "Malicious Dependency", confidence=1.0)
+                        if vuln_ids and dep_info['version']:
+                            self._add_finding(f"Dependência vulnerável: '{dep_info['pkg']}' {dep_info['version']} (IDs: {', '.join(vuln_ids)})", dep_info['file'], "Vulnerable Dependency", confidence=1.0)
                 except Exception as exc:
-                    logging.error(f"Erro ao analisar dependencia {dep_info['pkg']}: {exc}")
+                    logging.error(f"Erro ao analisar dependência {dep_info['pkg']}: {exc}")
 
     def _check_extracted_iocs_reputation(self) -> None:
         all_extracted = self.results.get("extracted_iocs", [])
@@ -843,7 +1020,7 @@ class RepositoryAnalyzer:
                     url_reputation_map[url] = reputation_data
                 except Exception as exc:
                     logging.error(f"Erro ao verificar IOC {url}: {exc}")
-                    url_reputation_map[url] = {"virustotal": {"error": "Falha na verificacao"}, "urlhaus": {"error": "Falha na verificacao"}}
+                    url_reputation_map[url] = {"virustotal": {"error": "Falha na verificação"}, "urlhaus": {"error": "Falha na verificação"}}
                 if completed % 5 == 0:
                     self._update_status(f"Verificando IOCs: {completed}/{len(urls_to_check)}...")
 
@@ -899,7 +1076,10 @@ class RepositoryAnalyzer:
         if not model_name:
             for finding in candidates:
                 self._to_review(finding, "Confiança intermediária (IA local indisponível)")
-            self._add_note(f"{len(candidates)} itens de confiança intermediária aguardam revisão manual (sem IA local configurada).")
+            self._add_note(
+                _count(len(candidates), "item de confiança intermediária aguarda", "itens de confiança intermediária aguardam")
+                + " revisão manual (sem IA local configurada)."
+            )
             return
 
         items_to_analyze = candidates[:self.MAX_AI_CHECKS]
@@ -928,7 +1108,7 @@ class RepositoryAnalyzer:
                 start_idx = raw_response.find('{')
                 end_idx = raw_response.rfind('}') + 1
                 if start_idx == -1 or end_idx == 0:
-                    raise ValueError("Output nao contem JSON valido.")
+                    raise ValueError("A resposta não contém JSON válido.")
                 parsed_json = json.loads(raw_response[start_idx:end_idx])
                 ai_score = max(0.0, min(1.0, float(parsed_json.get("score", 0.5))))
                 if ai_score >= 0.7:
@@ -946,7 +1126,7 @@ class RepositoryAnalyzer:
                 try:
                     original_finding, verdict, ai_score = future.result()
                 except Exception as e:
-                    logging.error(f"Erro na validacao IA: {e}")
+                    logging.error(f"Erro na validação por IA: {e}")
                     continue
                 if completed % 5 == 0:
                     self._update_status(f"IA: processando {completed}/{len(items_to_analyze)}...")
@@ -988,26 +1168,25 @@ class RepositoryAnalyzer:
         if not scored:
             return 0
 
-        weight_map = {"CRITICAL": 30, "HIGH": 15, "MEDIUM": 5, "LOW": 1}
-        total_weighted = 0.0
-        total_weight = 0.0
+        peak = 0.0
+        ceiling = 0
         unique_types: Set[str] = set()
         production_count = 0
 
         for f in scored:
-            weight = weight_map.get(f.get("severity", "LOW"), 1)
+            severity = f.get("severity", "LOW")
             confidence = f.get("confidence")
-            total_weighted += weight * (confidence if isinstance(confidence, (int, float)) else 0.8)
-            total_weight += weight
+            certainty = confidence if isinstance(confidence, (int, float)) else 0.8
+            peak = max(peak, RISK_SEVERITY_BASE[severity] * min(max(certainty, 0.0), 1.0))
+            ceiling = max(ceiling, RISK_SEVERITY_CEILING[severity])
             unique_types.add(f.get("type", ""))
             if f.get("file_context", "Production") == "Production":
                 production_count += 1
 
-        base_score = (total_weighted / total_weight) * 100
         volume_bonus = min(len(scored) * 0.5, 15)
         diversity_bonus = min(len(unique_types) * 3, 15)
         production_bonus = 10 if production_count / len(scored) > 0.5 else 0
-        return min(int(base_score + volume_bonus + diversity_bonus + production_bonus), 100)
+        return min(int(peak + volume_bonus + diversity_bonus + production_bonus), ceiling)
 
     def _deduplicate_findings(self, findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -1017,9 +1196,11 @@ class RepositoryAnalyzer:
 
         deduplicated: List[Dict[str, Any]] = []
         for group in groups.values():
-            best = max(group, key=lambda x: x.get("confidence") or 0.0)
+            best = min(group, key=lambda x: (-(x.get("confidence") or 0.0), *stable_order(x)))
             if len(group) > 1:
-                best["locations"] = [f"{g.get('file', '')}:{g.get('line', '')}".rstrip(":") for g in group]
+                best["locations"] = [
+                    f"{g.get('file', '')}:{g.get('line', '')}".rstrip(":") for g in sorted(group, key=stable_order)
+                ]
                 best["occurrence_count"] = len(group)
             deduplicated.append(best)
         return deduplicated
@@ -1029,24 +1210,37 @@ class RepositoryAnalyzer:
 
     def _list_local_files(self) -> List[Dict[str, Any]]:
         files: List[Dict[str, Any]] = []
-        listed = list_files(self.local_root, self.trust_repo_ignores)
+        listed, oversized, skipped_dirs = walk_files(self.local_root, self.trust_repo_ignores, True)
         for absolute in listed:
             relative = self._relative_local_path(absolute)
+            name = posixpath.basename(relative)
+            reason = self._builtin_ignore_reason(relative, name.lower())
+            entry = {
+                "name": name, "path": relative, "type": "file", "platform": "local",
+                "absolute_path": absolute, "ignore_reason": reason,
+            }
+            if reason and (reason != IGNORED_BY_DEFAULT or self.trust_repo_ignores):
+                files.append(dict(entry, sha=None, size=0))
+                continue
             try:
                 info = os.lstat(absolute)
             except OSError:
                 continue
-            files.append({
-                "name": posixpath.basename(relative), "path": relative, "type": "file", "platform": "local",
-                "sha": f"{info.st_size}-{int(info.st_mtime)}", "absolute_path": absolute, "size": info.st_size,
-            })
+            files.append(dict(entry, sha=f"{info.st_size}-{int(info.st_mtime)}", size=info.st_size))
+        for absolute in oversized:
+            relative = self._relative_local_path(absolute)
+            name = posixpath.basename(relative)
+            if self._is_inspectable(name, relative) and not self._is_builtin_ignored(relative, name.lower()):
+                self.oversized_paths.append(relative)
         if self.trust_repo_ignores:
             visible = set(listed)
             self.git_hidden_paths = [
                 self._relative_local_path(absolute)
-                for absolute in list_files(self.local_root, False)
+                for absolute in walk_files(self.local_root, False, True)[0]
                 if absolute not in visible
             ]
+        else:
+            self.dependency_dirs = [self._relative_local_path(absolute) for absolute in skipped_dirs]
         raw_ignore = read_local_file(os.path.join(self.local_root, IGNORE_FILE_NAME))
         if raw_ignore is not None:
             self._register_repo_ignore(raw_ignore.decode("utf-8", errors="replace"))
@@ -1056,11 +1250,14 @@ class RepositoryAnalyzer:
         if file_info.get("platform") != "local":
             return self.api_client.get_repository_file_content(file_info)
         raw = read_local_file(file_info["absolute_path"])
-        if raw is None or b"\x00" in raw[:8192]:
+        if raw is None:
             return None
-        if file_info.get("sniff") and PRIVATE_KEY_MARKER not in raw:
+        if file_info.get("sniff") and PRIVATE_KEY_MARKER not in raw and not raw.startswith(b"#!"):
             return None
-        return raw.decode("utf-8", errors="replace")
+        content = decode_source(raw)
+        if content is None and not file_info.get("sniff"):
+            self.binary_paths.append(file_info["path"])
+        return content
 
     def _list_files(self) -> Any:
         if self.local_root:
@@ -1088,11 +1285,115 @@ class RepositoryAnalyzer:
                 f"{_count(self.repo_hidden_files, 'arquivo', 'arquivos')} e "
                 f"{_count(self.repo_hidden_findings, 'achado', 'achados')}. O modo paranoico desconsidera esse arquivo."
             )
+        if self.default_hidden:
+            self._add_note(
+                f"{_count(len(self.default_hidden), 'arquivo ficou', 'arquivos ficaram')} fora da análise "
+                "(pastas de build ou de terceiros e bibliotecas conhecidas). O modo paranoico analisa esses arquivos."
+            )
+        if self.oversized_paths:
+            self._add_note(
+                _count(
+                    len(set(self.oversized_paths)), "arquivo acima de 1 MB não foi analisado",
+                    "arquivos acima de 1 MB não foram analisados",
+                ) + f": {sample_names(self.oversized_paths)}."
+            )
+        if self.binary_paths:
+            self._add_note(
+                _count(
+                    len(set(self.binary_paths)),
+                    "arquivo com extensão de código tem conteúdo binário e não foi analisado",
+                    "arquivos com extensão de código têm conteúdo binário e não foram analisados",
+                ) + f": {sample_names(self.binary_paths)}."
+            )
+        if self.fetch_failed_paths:
+            self._add_note(
+                _count(
+                    len(set(self.fetch_failed_paths)), "arquivo não pôde ser baixado e ficou fora da análise",
+                    "arquivos não puderam ser baixados e ficaram fora da análise",
+                ) + f": {sample_names(self.fetch_failed_paths)}."
+            )
+        if self.failed_files:
+            self._add_note(
+                f"{_count(self.failed_files, 'arquivo não pôde ser analisado', 'arquivos não puderam ser analisados')} "
+                "por erro interno. O resultado pode estar incompleto."
+            )
+        if self.dependency_dirs:
+            self._add_note(
+                f"Pastas de dependências instaladas não são analisadas: {sample_names(self.dependency_dirs)}."
+            )
+        if self.dependency_files_skipped:
+            self._add_note(
+                _count(
+                    self.dependency_files_skipped,
+                    "arquivo em pasta de dependências instaladas (node_modules e similares) não foi analisado",
+                    "arquivos em pastas de dependências instaladas (node_modules e similares) não foram analisados",
+                ) + "."
+            )
+        if self.inline_suppressed_findings:
+            self._add_note(
+                f"{_count(self.inline_suppressed_findings, 'achado foi ocultado', 'achados foram ocultados')} por marcadores "
+                "de supressão escritos no próprio código (nosec, gitleaks:allow e similares). "
+                "O modo paranoico desconsidera esses marcadores."
+            )
         if git_hidden := self._count_git_hidden():
             self._add_note(
                 f"{_count(git_hidden, 'arquivo ficou', 'arquivos ficaram')} fora da análise pelas regras de "
                 "exclusão do Git (.gitignore). O modo paranoico analisa todos."
             )
+
+    def _hidden_hook_targets(self) -> List[Dict[str, Any]]:
+        targets = {candidate.get("hook_target") for candidate in self.candidates_for_ai_validation}
+        return [self.default_hidden.pop(target) for target in sorted(t for t in targets if t in self.default_hidden)]
+
+    def _absorb_file(
+        self, item: Dict[str, Any], read_content: Callable[[], Optional[str]],
+        repo_state: Dict[str, Dict[str, Any]],
+    ) -> int:
+        path = item['path']
+        failed_before = self.failed_files
+        try:
+            content = read_content()
+            if content is None:
+                repo_state.pop(path, None)
+                if item.get("fetch_error"):
+                    self.fetch_failed_paths.append(path)
+                return 0
+            if not content:
+                return 0
+            signals_before = len(self.signals)
+            review_before = len(self.candidates_for_ai_validation)
+            hidden_before = self.repo_hidden_findings
+            suppressed_before = self.inline_suppressed_findings
+            file_findings, file_iocs, file_deps = self._process_file_content(content, item)
+            state = repo_state[path]['data']
+            if self.repo_hidden_findings > hidden_before:
+                state['hidden'] = self.repo_hidden_findings - hidden_before
+            if self.inline_suppressed_findings > suppressed_before:
+                state['suppressed'] = self.inline_suppressed_findings - suppressed_before
+            state['signals'] = [
+                {k: v for k, v in s.items() if k != "match_content"} for s in self.signals[signals_before:]
+            ]
+            state['review'] = [
+                {k: v for k, v in r.items() if k != "match_content"}
+                for r in self.candidates_for_ai_validation[review_before:]
+            ]
+            if file_findings:
+                self.results['findings'].extend(file_findings)
+                state['findings'] = [dict(f) for f in file_findings]
+            if file_iocs:
+                self.results['extracted_iocs'].extend(file_iocs)
+                state['extracted_iocs'] = [dict(i) for i in file_iocs]
+            if file_deps:
+                for dep_file, pkgs in file_deps.items():
+                    self.results['dependencies'].setdefault(dep_file, []).extend(pkgs)
+                state['dependencies'] = file_deps
+        except Exception as exc:
+            logging.error(f"Erro processando {path}: {exc}")
+            self.failed_files += 1
+        if self.failed_files > failed_before:
+            repo_state.pop(path, None)
+            return 0
+        return 1
 
     def run_analysis(self) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         self._update_status(f"Iniciando: {os.path.basename(self.repo_url.rstrip('/'))}")
@@ -1102,8 +1403,16 @@ class RepositoryAnalyzer:
             self._add_finding(f"Erro ao listar o repositório: {all_repo_files.get('error')}", self.repo_url, "Scan Error", severity="INFO")
             return self.results, {}
         if not all_repo_files:
+            self.results["error"] = "Repositório vazio ou inacessível."
             self._add_note("Repositório vazio ou inacessível.")
             return self.results, {}
+        if getattr(all_repo_files, "truncated", False):
+            total = getattr(all_repo_files, "total_files", None)
+            listed = _count(len(all_repo_files), "arquivo", "arquivos")
+            scope_text = f"{listed} de {total}" if total else f"os primeiros {listed}"
+            self._add_note(
+                f"Listagem incompleta: só {scope_text} foram listados pelo provedor. O restante ficou fora da análise."
+            )
 
         scope = self._cache_scope()
         current_repo_state: Dict[str, Dict[str, Any]] = {}
@@ -1111,7 +1420,6 @@ class RepositoryAnalyzer:
         key_candidates: List[Dict[str, Any]] = []
         skipped = 0
         cached_count = 0
-        sniffed_keys = 0
         self._update_status(f"Comparando {len(all_repo_files)} arquivos com o cache...")
         for file_info in all_repo_files:
             path = file_info['path']
@@ -1122,8 +1430,16 @@ class RepositoryAnalyzer:
                 'dependencies': {}, 'signals': [], 'review': [],
             }
             current_repo_state[path] = {'hash': content_hash, 'data': empty_state}
-            if self._is_builtin_ignored(path, name.lower()):
+            reason = file_info.get("ignore_reason")
+            if reason is None:
+                reason = self._builtin_ignore_reason(path, name.lower())
+            if reason and (reason != IGNORED_BY_DEFAULT or self.trust_repo_ignores):
                 skipped += 1
+                if self._is_inspectable(name, path):
+                    if reason == IGNORED_BY_DEFAULT:
+                        self.default_hidden[path] = file_info
+                    elif reason == IGNORED_AS_DEPENDENCY and file_info.get("platform") != "local":
+                        self.dependency_files_skipped += 1
                 continue
             if self._is_repo_ignored(path):
                 skipped += 1
@@ -1141,57 +1457,38 @@ class RepositoryAnalyzer:
                 for dep_file, pkgs in cached_payload.get('dependencies', {}).items():
                     self.results['dependencies'].setdefault(dep_file, []).extend(pkgs)
                 self.repo_hidden_findings += int(cached_payload.get('hidden', 0) or 0)
+                self.inline_suppressed_findings += int(cached_payload.get('suppressed', 0) or 0)
                 current_repo_state[path]['data'] = cached_payload
             elif self._is_inspectable(name, path):
-                files_to_inspect.append(file_info)
+                if file_info.get("size", 0) > LOCAL_MAX_FILE_SIZE:
+                    self.oversized_paths.append(path)
+                else:
+                    files_to_inspect.append(file_info)
             elif self._may_hold_private_key(file_info):
                 key_candidates.append(dict(file_info, sniff=True))
 
         self._update_status(f"{cached_count} em cache. Analisando {len(files_to_inspect)} novos/modificados.")
 
+        pending = files_to_inspect + key_candidates
+        inspected = 0
         raise_if_cancelled(self.cancel_check)
         with cancellable_executor(max_workers=10) as executor:
-            future_to_file = {
-                executor.submit(self._read_file, item): item for item in files_to_inspect + key_candidates
-            }
-            for future in iter_completed(future_to_file, self.cancel_check):
-                item = future_to_file[future]
-                try:
-                    content = future.result()
-                    if not content:
-                        continue
-                    if item.get("sniff"):
-                        sniffed_keys += 1
-                    signals_before = len(self.signals)
-                    review_before = len(self.candidates_for_ai_validation)
-                    hidden_before = self.repo_hidden_findings
-                    file_findings, file_iocs, file_deps = self._process_file_content(content, item)
-                    state = current_repo_state[item['path']]['data']
-                    if self.repo_hidden_findings > hidden_before:
-                        state['hidden'] = self.repo_hidden_findings - hidden_before
-                    state['signals'] = [
-                        {k: v for k, v in s.items() if k != "match_content"} for s in self.signals[signals_before:]
-                    ]
-                    state['review'] = [
-                        {k: v for k, v in r.items() if k != "match_content"}
-                        for r in self.candidates_for_ai_validation[review_before:]
-                    ]
-                    if file_findings:
-                        self.results['findings'].extend(file_findings)
-                        state['findings'] = [dict(f) for f in file_findings]
-                    if file_iocs:
-                        self.results['extracted_iocs'].extend(file_iocs)
-                        state['extracted_iocs'] = [dict(i) for i in file_iocs]
-                    if file_deps:
-                        for dep_file, pkgs in file_deps.items():
-                            self.results['dependencies'].setdefault(dep_file, []).extend(pkgs)
-                        state['dependencies'] = file_deps
-                except Exception as exc:
-                    logging.error(f"Erro processando {item.get('path')}: {exc}")
+            for offset in range(0, len(pending), READ_BATCH_SIZE):
+                batch = pending[offset:offset + READ_BATCH_SIZE]
+                future_to_file = {executor.submit(self._read_file, item): item for item in batch}
+                for future in iter_completed(future_to_file, self.cancel_check):
+                    inspected += self._absorb_file(future_to_file[future], future.result, current_repo_state)
+        for item in self._hidden_hook_targets():
+            raise_if_cancelled(self.cancel_check)
+            inspected += self._absorb_file(item, lambda item=item: self._read_file(item), current_repo_state)
+        self.candidates_for_ai_validation.sort(key=stable_order)
+        self.signals.sort(key=stable_order)
 
         self.results["stats"] = {
             "files_listed": len(all_repo_files),
-            "files_inspected": len(files_to_inspect) + sniffed_keys,
+            "files_inspected": inspected,
+            "files_failed": len(set(self.fetch_failed_paths)) + self.failed_files,
+            "listing_truncated": bool(getattr(all_repo_files, "truncated", False)),
             "files_ignored": skipped,
             "files_cached": cached_count,
         }
@@ -1209,7 +1506,7 @@ class RepositoryAnalyzer:
         raise_if_cancelled(self.cancel_check)
         self._add_visibility_notes()
 
-        self._update_status("Finalizando analise...")
+        self._update_status("Finalizando análise...")
         for file, deps_list in self.results["dependencies"].items():
             seen: Set[Any] = set()
             unique_deps: List[Any] = []
@@ -1229,8 +1526,8 @@ class RepositoryAnalyzer:
             item.pop("context_line", None)
 
         severity_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
-        self.results["findings"].sort(key=lambda x: (severity_order.get(x.get("severity"), 99), x.get("file", ""), x.get("line") or 0))
-        self.results["review"].sort(key=lambda x: (-(x.get("confidence") or 0.0), x.get("file", "")))
+        self.results["findings"].sort(key=lambda x: (severity_order.get(x.get("severity"), 99), *stable_order(x)))
+        self.results["review"].sort(key=lambda x: (-(x.get("confidence") or 0.0), *stable_order(x)))
         self.results["risk_score"] = self._calculate_risk_score(self.results["findings"])
 
         return self.results, current_repo_state

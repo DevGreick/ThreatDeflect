@@ -1,10 +1,11 @@
+import html
 import secrets
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
-    QAbstractItemView, QGraphicsDropShadowEffect, QHBoxLayout, QHeaderView, QLabel,
+    QAbstractItemView, QGraphicsDropShadowEffect, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -13,6 +14,15 @@ from threatdeflect.ui.translations import T
 
 _RNG = secrets.SystemRandom()
 SEVERITY_CHIPS: Tuple[str, ...] = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+TOOLTIP_MAX_CHARS = 2000
+
+
+def plain_tooltip(text: str) -> str:
+    if not text:
+        return ""
+    if len(text) > TOOLTIP_MAX_CHARS:
+        text = text[:TOOLTIP_MAX_CHARS] + "…"
+    return "<qt>" + html.escape(text).replace("\n", "<br>") + "</qt>"
 
 
 class GlitchTitle(QWidget):
@@ -130,6 +140,8 @@ class PulseDot(QWidget):
 
 class ResultsPanel(QWidget):
     MAX_ROWS = 1000
+    MAX_UNREAD_LINES = 5
+    NOTES_MAX_HEIGHT = 96
     COLUMNS: Tuple[str, ...] = ("cli_col_severity", "cli_col_type", "cli_col_location", "cli_col_evidence", "col_confidence")
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -157,6 +169,21 @@ class ResultsPanel(QWidget):
         chips_layout.addWidget(self._more)
         self._chips_bar.setVisible(False)
 
+        self._unread: List[Tuple[str, str]] = []
+        self._notice = QLabel()
+        self._notice.setObjectName("warningNote")
+        self._notice.setTextFormat(Qt.TextFormat.PlainText)
+        self._notice.setWordWrap(True)
+        self._notice.setFont(theme.mono_font(9))
+        self._notice.setVisible(False)
+
+        self._notes = QPlainTextEdit()
+        self._notes.setObjectName("scanNotes")
+        self._notes.setReadOnly(True)
+        self._notes.setFont(theme.mono_font(9))
+        self._notes.setMaximumHeight(self.NOTES_MAX_HEIGHT)
+        self._notes.setVisible(False)
+
         self._table = QTableWidget(0, len(self.COLUMNS))
         self._table.setHorizontalHeaderLabels([T(key) for key in self.COLUMNS])
         self._table.verticalHeader().setVisible(False)
@@ -178,6 +205,8 @@ class ResultsPanel(QWidget):
 
         self._empty = QLabel()
         self._empty.setObjectName("emptyState")
+        self._empty.setTextFormat(Qt.TextFormat.PlainText)
+        self._empty.setWordWrap(True)
         self._empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._empty.setFont(theme.display_font(11, spacing=3.0))
 
@@ -185,11 +214,27 @@ class ResultsPanel(QWidget):
         self._stack.addWidget(self._table)
         self._stack.addWidget(self._empty)
         layout.addWidget(self._chips_bar)
+        layout.addWidget(self._notice)
+        layout.addWidget(self._notes)
         layout.addWidget(self._stack, 1)
 
     @property
     def table(self) -> QTableWidget:
         return self._table
+
+    @property
+    def unread_repositories(self) -> List[Tuple[str, str]]:
+        return list(self._unread)
+
+    @property
+    def notice_text(self) -> str:
+        if self._stack.currentWidget() is self._empty:
+            return self._empty.text()
+        return self._notice.text()
+
+    @property
+    def notes_text(self) -> str:
+        return self._notes.toPlainText()
 
     def chip_text(self, key: str) -> str:
         return self._chips[key].text()
@@ -197,11 +242,17 @@ class ResultsPanel(QWidget):
     def clear_results(self) -> None:
         self._table.setRowCount(0)
         self._more.clear()
+        self._unread = []
+        self._notice.clear()
+        self._notice.setVisible(False)
+        self._notes.clear()
+        self._notes.setVisible(False)
         self._chips_bar.setVisible(False)
         self._stack.setCurrentWidget(self._table)
 
-    def show_repo_results(self, results: Dict[str, Any]) -> Tuple[int, int]:
+    def show_repo_results(self, results: Dict[str, Any], requested: Optional[Sequence[str]] = None) -> Tuple[int, int]:
         repositories: List[Dict[str, Any]] = results.get("repositories", []) or []
+        self._unread = unread_repositories(repositories, requested)
         rows: List[Tuple[str, Dict[str, Any]]] = [
             (str(repo.get("url", "")), finding)
             for repo in repositories
@@ -232,12 +283,42 @@ class ResultsPanel(QWidget):
         for row, (repo_url, finding) in enumerate(visible):
             self._fill_row(row, repo_url, finding, mono)
         self._chips_bar.setVisible(True)
+        note_lines = self._note_lines(repositories)
+        self._notes.setPlainText("\n".join(note_lines))
+        self._notes.setVisible(bool(note_lines))
+        unread_lines = self._unread_lines()
+        self._notice.setText("\n".join([T("results_unread_notice", count=len(self._unread)), *unread_lines]) if rows and self._unread else "")
+        self._notice.setVisible(bool(rows and self._unread))
         if rows:
             self._stack.setCurrentWidget(self._table)
         else:
-            self._empty.setText(T("cli_repo_no_findings"))
+            unread_state = bool(self._unread) or not repositories
+            self._empty.setText("\n\n".join([T("results_unread_state"), *unread_lines]) if unread_state else T("cli_repo_no_findings"))
+            self._empty.setProperty("tone", "warning" if unread_state else "ok")
+            theme.repolish(self._empty)
             self._stack.setCurrentWidget(self._empty)
         return len(rows), review_total
+
+    def _unread_lines(self) -> List[str]:
+        lines = [f"{url}: {reason}" if reason else url for url, reason in self._unread[: self.MAX_UNREAD_LINES]]
+        hidden = len(self._unread) - len(lines)
+        if hidden > 0:
+            lines.append(T("results_more_rows", count=hidden))
+        return lines
+
+    def _note_lines(self, repositories: List[Dict[str, Any]]) -> List[str]:
+        shown_reasons = dict(self._unread[: self.MAX_UNREAD_LINES])
+        several = len(repositories) > 1
+        lines: List[str] = []
+        for repo in repositories:
+            url = str(repo.get("url", ""))
+            reason = shown_reasons.get(url, "")
+            for note in repo.get("notes") or []:
+                text = str(note)
+                if reason and (text in reason or reason in text):
+                    continue
+                lines.append(f"{url}: {text}" if several and url else text)
+        return list(dict.fromkeys(lines))
 
     def _set_chip(self, key: str, text: str, count: int) -> None:
         chip = self._chips[key]
@@ -268,10 +349,22 @@ class ResultsPanel(QWidget):
         bold = severity_item.font()
         bold.setBold(True)
         severity_item.setFont(bold)
-        self._table.item(row, 1).setToolTip(str(finding.get("description", "")))
-        self._table.item(row, 2).setToolTip(f"{repo_url}\n{location}" if repo_url else location)
-        self._table.item(row, 3).setToolTip(cells[3])
+        self._table.item(row, 1).setToolTip(plain_tooltip(str(finding.get("description", "") or "")))
+        self._table.item(row, 2).setToolTip(plain_tooltip(f"{repo_url}\n{location}" if repo_url else location))
+        self._table.item(row, 3).setToolTip(plain_tooltip(cells[3]))
         self._table.item(row, 4).setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+
+def unread_repositories(repositories: List[Dict[str, Any]], requested: Optional[Sequence[str]] = None) -> List[Tuple[str, str]]:
+    unread: List[Tuple[str, str]] = []
+    for repo in repositories:
+        error = repo.get("error")
+        if error or _analyzed_files(repo) == 0:
+            reason = str(error) if error else " ".join(str(note) for note in repo.get("notes") or [])
+            unread.append((str(repo.get("url", "")), reason))
+    returned = {str(repo.get("url", "")) for repo in repositories}
+    unread.extend((url, "") for url in requested or [] if url not in returned)
+    return unread
 
 
 def _analyzed_files(repo: Dict[str, Any]) -> int:

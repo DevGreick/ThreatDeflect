@@ -7,27 +7,13 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox, QPushButton
 
+from test_gui_fixtures import app, dialogs, offline_network
 from threatdeflect.core.repository_analyzer import RepositoryAnalyzer
 from threatdeflect.ui.translations import T
 from threatdeflect.ui.main_gui import VtotalscanGUI, SettingsDialog
 
 pytest_plugins = ["pytest-qt"]
-
-@pytest.fixture
-def app(qtbot, monkeypatch):
-    """
-    Fixture principal para a aplicação GUI. Cria a janela e desativa todas as
-    funções de inicialização que rodam em segundo plano para isolar os testes da UI.
-    """
-    monkeypatch.setattr(VtotalscanGUI, 'load_models_async', lambda self: None)
-    monkeypatch.setattr(VtotalscanGUI, 'load_release_notes_async', lambda self: None)
-    monkeypatch.setattr(VtotalscanGUI, 'check_api_key_on_startup', lambda self: None)
-    monkeypatch.setattr(VtotalscanGUI, '_update_api_usage', lambda self: None)
-    
-    window = VtotalscanGUI()
-    qtbot.addWidget(window)
-    window.show()
-    yield window
+__all__ = ["app", "dialogs", "offline_network"]
 
 @patch('threatdeflect.ui.main_gui.AnalysisWorker')
 def test_start_ioc_analysis_flow(MockAnalysisWorker, qtbot, app, monkeypatch, tmp_path):
@@ -56,7 +42,7 @@ def test_start_repo_analysis_flow(MockRepoAnalysisWorker, qtbot, app, monkeypatc
     app.repo_url_input.setPlainText("https://github.com/user/repo")
     qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
 
-    MockRepoAnalysisWorker.assert_called_once_with(["https://github.com/user/repo"], str(safe_report_path), include_low_confidence=False, offline=False)
+    MockRepoAnalysisWorker.assert_called_once_with(["https://github.com/user/repo"], str(safe_report_path), include_low_confidence=False, offline=False, ai_model=None)
     mock_worker_instance.start.assert_called_once()
 
 @patch('threatdeflect.ui.main_gui.FileAnalysisWorker')
@@ -135,13 +121,13 @@ def test_local_paranoid_scan_skips_github_check(MockRepoAnalysisWorker, qtbot, a
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.setattr("PySide6.QtWidgets.QFileDialog.getSaveFileName", lambda *a, **k: (str(report), None))
-    rate_check = MagicMock(return_value=True)
-    monkeypatch.setattr(app, "_check_rate_limit_before_scan", rate_check)
+    rate_check = MagicMock()
+    monkeypatch.setattr(app, "_start_rate_limit_check", rate_check)
     app.repo_url_input.setPlainText(str(project))
     app.chk_paranoid.setChecked(True)
     qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
     rate_check.assert_not_called()
-    MockRepoAnalysisWorker.assert_called_once_with([str(project.resolve())], str(report), include_low_confidence=True, offline=False)
+    MockRepoAnalysisWorker.assert_called_once_with([str(project.resolve())], str(report), include_low_confidence=True, offline=False, ai_model=None)
     assert app.status_dot.active
 
 
@@ -151,11 +137,10 @@ def test_offline_checkbox_reaches_worker(MockRepoAnalysisWorker, qtbot, app, mon
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.setattr("PySide6.QtWidgets.QFileDialog.getSaveFileName", lambda *a, **k: (str(report), None))
-    monkeypatch.setattr(app, "_check_rate_limit_before_scan", MagicMock(return_value=True))
     app.repo_url_input.setPlainText(str(project))
     app.chk_offline.setChecked(True)
     qtbot.mouseClick(app.btn_scan_repo, Qt.LeftButton)
-    MockRepoAnalysisWorker.assert_called_once_with([str(project.resolve())], str(report), include_low_confidence=False, offline=True)
+    MockRepoAnalysisWorker.assert_called_once_with([str(project.resolve())], str(report), include_low_confidence=False, offline=True, ai_model=None)
 
 
 def test_results_panel_orders_and_counts(app):
@@ -213,7 +198,7 @@ def _run_download(monkeypatch, payload: bytes, digest):
     worker = DownloadWorker("https://github.com/org/app/releases/download/v9/App-GUI-Linux", "App-GUI-Linux", digest)
     outcome = []
     worker.finished.connect(lambda ok, path, err: outcome.append((ok, path, err)))
-    worker.run()
+    worker._download()
     return outcome[0]
 
 
@@ -247,7 +232,7 @@ def _release(tag: str = "v99.0.0") -> dict:
         "tag_name": tag,
         "name": tag,
         "body": "",
-        "html_url": f"https://github.com/DevGreick/ThreatDeflect/releases/tag/{tag}",
+        "url": f"https://github.com/DevGreick/ThreatDeflect/releases/tag/{tag}",
         "assets": [{
             "name": "ThreatDeflect-GUI-Linux",
             "browser_download_url": "https://github.com/DevGreick/ThreatDeflect/releases/download/v99.0.0/ThreatDeflect-GUI-Linux",
@@ -331,18 +316,18 @@ def test_reset_data_button_cancel_keeps_everything(qtbot, monkeypatch):
     assert not dialog.data_removed
 
 
-def test_reset_data_partial_failure_lists_pending_items(qtbot, monkeypatch):
+def test_reset_data_partial_failure_lists_pending_items(qtbot, monkeypatch, dialogs):
     from threatdeflect.ui import main_gui
     from threatdeflect.utils.reset import ResetReport
     report = ResetReport(keys_failed=["github_api_key"])
     monkeypatch.setattr(main_gui, "reset_local_data", MagicMock(return_value=report))
     monkeypatch.setattr(main_gui.QMessageBox, "question", MagicMock(return_value=QMessageBox.Yes))
-    warning = MagicMock()
-    monkeypatch.setattr(main_gui.QMessageBox, "warning", warning)
     dialog = SettingsDialog()
     qtbot.addWidget(dialog)
     qtbot.mouseClick(_find_button(dialog, T("reset_data_button")), Qt.LeftButton)
-    assert "github_api_key" in warning.call_args.args[2]
+    pending = dialogs.containing("github_api_key")
+    assert [shown.kind for shown in pending] == ["warning"]
+    assert pending[0].plain
     assert dialog.data_removed
 
 

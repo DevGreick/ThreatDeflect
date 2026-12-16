@@ -57,6 +57,9 @@ QLabel#errorText { color: $danger; }
 QLabel#cardTitle { color: $cyan; }
 QLabel#cardOk { color: $mint; }
 QLabel#emptyState { color: $mint; }
+QLabel#emptyState[tone="warning"] { color: $sev_medium; }
+QLabel#warningNote { color: $sev_medium; }
+QPlainTextEdit#scanNotes { color: $sev_medium; }
 QLabel[chip="true"] { background-color: $bg_input; color: $text_muted; border: 1px solid $border_strong; border-radius: 2px; padding: 5px 10px; }
 QLabel[chip="true"][severity="CRITICAL"] { color: $sev_critical; border-color: #5c1124; }
 QLabel[chip="true"][severity="HIGH"] { color: $sev_high; border-color: #5c3216; }

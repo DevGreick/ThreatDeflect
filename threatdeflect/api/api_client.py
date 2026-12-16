@@ -1,6 +1,7 @@
 import configparser
 import ipaddress
 import logging
+import math
 import base64
 import socket
 import threading
@@ -8,17 +9,30 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from urllib.parse import urlparse, quote, quote_plus
-from typing import Optional, Dict, Any, List
+from urllib.parse import urlparse, quote, quote_plus, unquote
+from typing import Optional, Dict, Any, List, Tuple
 
 import requests
 
+from threatdeflect.core.cache_manager import clear_download_failure, mark_download_failure
 from threatdeflect.utils.utils import get_config_path, safe_get, get_secret
 
 # SSL warning suppression removed: verify=True is the default (and desired),
 # so there should be no InsecureRequestWarning in normal operation.
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+RATE_LIMIT_STATUS_CODES = {403, 429}
+NON_RETRYABLE_ERRORS = (
+    requests.exceptions.SSLError, requests.exceptions.InvalidURL, requests.exceptions.InvalidSchema,
+    requests.exceptions.MissingSchema, requests.exceptions.InvalidHeader, requests.exceptions.InvalidJSONError,
+    requests.exceptions.TooManyRedirects,
+)
+DOWNLOAD_ATTEMPTS = 3
+MAX_DOWNLOAD_WAIT_SECONDS = 30.0
+FETCH_ERROR_KEY = "fetch_error"
+AI_CONTEXT_TOKENS = 8192
+AI_REFUSAL_PREFIX = "Erro da IA:"
+RATE_LIMIT_FAILURE = "rate limit"
 REJECTED_KEY_ERRORS = ("Client Error 401", "Client Error 403")
 ABUSE_CH_UNKNOWN_KEY = "unknown_auth_key"
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -28,6 +42,23 @@ StopCheck = Optional[Callable[[], bool]]
 
 def _stop_requested(should_stop: StopCheck) -> bool:
     return should_stop is not None and should_stop()
+
+
+def _header_seconds(value: Optional[str]) -> Optional[float]:
+    try:
+        seconds = float(str(value).strip())
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+class AiServiceError(Exception):
+    pass
+
+
+class RepositoryFileList(List[Dict[str, Any]]):
+    truncated: bool = False
+    total_files: Optional[int] = None
+
 
 class ApiClient:
     def __init__(self) -> None:
@@ -42,6 +73,9 @@ class ApiClient:
 
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": f"ThreatDeflect/{self._get_version()}"})
+        self.ai_session = requests.Session()
+        self.ai_session.trust_env = False
+        self.ai_session.headers.update(self.session.headers)
 
     @staticmethod
     def _get_version() -> str:
@@ -57,7 +91,7 @@ class ApiClient:
             config_path = get_config_path()
             config.read(config_path)
             return config.get(section, key, fallback=None)
-        except (configparser.Error, OSError) as e:
+        except (configparser.Error, UnicodeDecodeError, OSError) as e:
             logging.error(f"Erro ao ler config: {e}")
             return None
 
@@ -84,16 +118,24 @@ class ApiClient:
             except requests.exceptions.HTTPError as e:
                 status_code = e.response.status_code if e.response is not None else 500
                 if status_code in RETRYABLE_STATUS_CODES:
-                    wait_time = (backoff_factor ** retries)
-                    time.sleep(wait_time)
+                    advertised = _header_seconds(e.response.headers.get("Retry-After")) if e.response is not None else None
+                    wait_time = (backoff_factor ** retries) if advertised is None else advertised
                     retries += 1
+                    if wait_time > MAX_DOWNLOAD_WAIT_SECONDS:
+                        break
+                    if retries < max_retries:
+                        time.sleep(wait_time)
                 else:
                     logging.warning("Client error %s from %s", status_code, safe_url)
                     return {"error": f"Client Error {status_code}"}
+            except NON_RETRYABLE_ERRORS as e:
+                logging.warning("Request to %s failed: %s", safe_url, type(e).__name__)
+                return None
             except requests.exceptions.RequestException as e:
                 logging.debug("Request error on %s (attempt %d): %s", safe_url, retries + 1, type(e).__name__)
-                time.sleep((backoff_factor ** retries))
                 retries += 1
+                if retries < max_retries:
+                    time.sleep((backoff_factor ** (retries - 1)))
         logging.warning("Request to %s failed after %d retries.", safe_url, max_retries)
         return None
 
@@ -125,7 +167,7 @@ class ApiClient:
             report = self._make_request('GET', api_url, headers=headers)
             
             if report and report.get('error') == 'Not Found':
-                return {"data": {"attributes": {"last_analysis_stats": {"malicious": 0}, "last_analysis_results": {}}}}
+                return {"error": "Not Found"}
                 
             return report
         except (requests.exceptions.RequestException, ValueError, KeyError) as e:
@@ -285,7 +327,7 @@ class ApiClient:
         if not ref:
             ref = repo_info.get('default_branch', 'main')
 
-        ref_data = self._make_request('GET', f"https://api.github.com/repos/{owner}/{repo}/git/ref/heads/{ref}", headers=headers)
+        ref_data = self._make_request('GET', f"https://api.github.com/repos/{owner}/{repo}/git/ref/heads/{quote(ref, safe='/')}", headers=headers)
         if not ref_data or isinstance(ref_data, dict) and 'error' in ref_data:
             return None
 
@@ -302,12 +344,13 @@ class ApiClient:
             return None
 
         MAX_FILES = 5000
-        all_files: List[Dict[str, Any]] = []
-        for item in tree_data.get('tree', []):
-            if len(all_files) >= MAX_FILES:
-                break
-            if item.get('type') != 'blob':
-                continue
+        all_files = RepositoryFileList()
+        blobs = [item for item in tree_data.get('tree', []) if item.get('type') == 'blob']
+        if len(blobs) > MAX_FILES:
+            all_files.truncated = True
+            all_files.total_files = len(blobs)
+            logging.warning("Listing of %s/%s cut at %d of %d files.", owner, repo, MAX_FILES, len(blobs))
+        for item in blobs[:MAX_FILES]:
             path = item.get('path', '')
             name = path.rsplit('/', 1)[-1] if '/' in path else path
             all_files.append({
@@ -316,33 +359,40 @@ class ApiClient:
                 'sha': item.get('sha'),
                 'type': 'file',
                 'platform': 'github',
-                'item_url': f"https://api.github.com/repos/{owner}/{repo}/contents/{path}",
+                'item_url': f"https://api.github.com/repos/{owner}/{repo}/git/blobs/{item.get('sha')}",
             })
         return all_files
 
     def _list_github_files_via_contents(
         self, owner: str, repo: str, ref: str, subdirectory: str, headers: Dict[str, str], should_stop: StopCheck = None,
-    ) -> List[Dict[str, Any]]:
+    ) -> List[Dict[str, Any]] | Dict[str, str]:
         MAX_FILES = 5000
         MAX_DEPTH = 20
-        all_files: List[Dict[str, Any]] = []
+        all_files = RepositoryFileList()
+        failed_paths: List[str] = []
         params: Dict[str, str] = {}
         if ref:
             params["ref"] = ref
 
         def get_content_recursively(path: str, depth: int = 0) -> None:
-            if depth > MAX_DEPTH or len(all_files) >= MAX_FILES or _stop_requested(should_stop):
+            if _stop_requested(should_stop):
                 return
-            api_url = f"https://api.github.com/repos/{owner}/{repo}/contents/{path}"
+            if depth > MAX_DEPTH or len(all_files) >= MAX_FILES:
+                all_files.truncated = True
+                return
+            api_url = f"https://api.github.com/repos/{owner}/{repo}/contents/{quote(path, safe='/')}"
             contents = self._make_request('GET', api_url, headers=headers, params=params)
 
             if not contents or isinstance(contents, dict) and 'error' in contents:
+                if depth > 0:
+                    failed_paths.append(path)
                 return
             if isinstance(contents, dict):
                 contents = [contents]
 
             for item in contents:
                 if len(all_files) >= MAX_FILES:
+                    all_files.truncated = True
                     return
                 if item.get('type') == 'file':
                     all_files.append({
@@ -357,6 +407,12 @@ class ApiClient:
                     get_content_recursively(item.get('path'), depth + 1)
 
         get_content_recursively(subdirectory)
+        if failed_paths:
+            logging.warning("Listing of %s/%s failed for %d directories.", owner, repo, len(failed_paths))
+            shown = ", ".join(failed_paths[:3]) + (" e outros" if len(failed_paths) > 3 else "")
+            return {"error": f"Listagem incompleta: não foi possível ler {shown}"}
+        if all_files.truncated:
+            logging.warning("Listing of %s/%s cut at %d files or %d levels.", owner, repo, MAX_FILES, MAX_DEPTH)
         return all_files
 
     def list_repository_files(self, repo_url: str, should_stop: StopCheck = None) -> List[Dict[str, Any]] | Dict[str, str]:
@@ -373,8 +429,8 @@ class ApiClient:
             ref = ""
             subdirectory_path = ""
             if len(path_parts) > 3 and path_parts[2] == 'tree':
-                ref = path_parts[3]
-                subdirectory_path = "/".join(path_parts[4:])
+                ref = unquote(path_parts[3])
+                subdirectory_path = unquote("/".join(path_parts[4:]))
 
             if not subdirectory_path:
                 tree_result = self._list_github_files_via_trees(owner, repo, ref, headers)
@@ -384,7 +440,7 @@ class ApiClient:
             return self._list_github_files_via_contents(owner, repo, ref, subdirectory_path, headers, should_stop)
             
         elif platform == 'gitlab':
-            base_repo_path = "/".join(path_parts[:2])
+            base_repo_path, ref, subdirectory_path = self._split_gitlab_path(path_parts)
             if self.gitlab_api_key: headers["PRIVATE-TOKEN"] = self.gitlab_api_key
             
             project_details = self._get_gitlab_project_details(base_repo_path, parsed_url.hostname)
@@ -398,10 +454,23 @@ class ApiClient:
             api_url = f"https://{parsed_url.hostname}/api/v4/projects/{project_id}/repository/tree"
             MAX_PAGES = 50
             MAX_FILES_GL = 5000
-            all_files, page = [], 1
-            while page <= MAX_PAGES and len(all_files) < MAX_FILES_GL and not _stop_requested(should_stop):
+            all_files, page = RepositoryFileList(), 1
+            while not _stop_requested(should_stop):
+                if page > MAX_PAGES or len(all_files) >= MAX_FILES_GL:
+                    all_files.truncated = True
+                    logging.warning("Listing of GitLab project %s cut at %d files.", project_id, len(all_files))
+                    break
                 params = {'recursive': True, 'per_page': 100, 'page': page}
-                if not (files := self._make_request('GET', api_url, headers=headers, params=params)): break
+                if ref: params['ref'] = ref
+                if subdirectory_path: params['path'] = subdirectory_path
+                files = self._make_request('GET', api_url, headers=headers, params=params)
+                if files is None and page > 1:
+                    return {"error": f"Listagem incompleta: não foi possível ler a página {page} da lista de arquivos"}
+                if isinstance(files, dict) and files.get('error') in REJECTED_KEY_ERRORS:
+                    return {"error": "Token do GitLab recusado ou sem acesso aos arquivos do projeto"}
+                if isinstance(files, dict) and 'error' in files and (files['error'] != "Not Found" or page > 1):
+                    return {"error": f"Não foi possível listar os arquivos do projeto GitLab ({files['error']})"}
+                if not files or not isinstance(files, list): break
 
                 all_files.extend([{
                     'name': f.get('name'),
@@ -411,13 +480,29 @@ class ApiClient:
                     'platform': 'gitlab',
                     'project_id': project_id,
                     'default_branch': default_branch,
+                    'ref': ref or default_branch,
                     'gitlab_host': parsed_url.hostname,
-                } for f in files if f.get('type') == 'blob'])
+                } for f in files if isinstance(f, dict) and f.get('type') == 'blob'])
                 if len(files) < 100: break
                 page += 1
             return all_files
             
         return {"error": "Plataforma não suportada"}
+
+    @staticmethod
+    def _split_gitlab_path(path_parts: List[str]) -> Tuple[str, str, str]:
+        if '-' in path_parts:
+            marker = path_parts.index('-')
+            project_parts, rest = path_parts[:marker], path_parts[marker + 1:]
+        elif 'tree' in path_parts[2:]:
+            marker = path_parts.index('tree', 2)
+            project_parts, rest = path_parts[:marker], path_parts[marker:]
+        else:
+            project_parts, rest = path_parts, []
+        project_path = unquote("/".join(project_parts)).removesuffix('.git')
+        if len(rest) > 1 and rest[0] == 'tree':
+            return project_path, unquote(rest[1]), unquote("/".join(rest[2:]))
+        return project_path, "", ""
 
     def _get_platform_from_url(self, repo_url: str) -> Optional[str]:
         if hostname := urlparse(repo_url).hostname:
@@ -440,26 +525,29 @@ class ApiClient:
 
     MAX_CONTENT_SIZE: int = 1_048_576
 
-    def get_repository_file_content(self, file_info: Dict[str, Any]) -> Optional[str]:
-        platform = file_info.get('platform')
-        try:
-            if platform == 'github':
-                headers = {"Accept": "application/vnd.github.v3.raw"}
-                if self.github_api_key: headers["Authorization"] = f"token {self.github_api_key}"
-                response = self.session.get(file_info['item_url'], headers=headers, timeout=20, stream=True)
-            elif platform == 'gitlab':
-                gitlab_host = file_info.get('gitlab_host', 'gitlab.com')
-                branch = file_info.get('default_branch', 'main')
-                api_url = f"https://{gitlab_host}/api/v4/projects/{file_info['project_id']}/repository/files/{quote_plus(file_info['path'])}/raw?ref={branch}"
-                headers = {"PRIVATE-TOKEN": self.gitlab_api_key} if self.gitlab_api_key else {}
-                response = self.session.get(api_url, headers=headers, timeout=20, stream=True)
-            else:
-                return None
-            response.raise_for_status()
+    def _rate_limit_resets(self) -> Dict[str, float]:
+        return self.__dict__.setdefault("_download_blocked_until", {})
 
-            content_length = response.headers.get('Content-Length')
-            if content_length and int(content_length) > self.MAX_CONTENT_SIZE:
-                response.close()
+    def _download_request(self, file_info: Dict[str, Any]) -> Optional[Tuple[str, Dict[str, str]]]:
+        platform = file_info.get('platform')
+        if platform == 'github':
+            headers = {"Accept": "application/vnd.github.v3.raw"}
+            if self.github_api_key: headers["Authorization"] = f"token {self.github_api_key}"
+            return file_info['item_url'], headers
+        if platform == 'gitlab':
+            gitlab_host = file_info.get('gitlab_host', 'gitlab.com')
+            branch = file_info.get('ref') or file_info.get('default_branch', 'main')
+            api_url = f"https://{gitlab_host}/api/v4/projects/{file_info['project_id']}/repository/files/{quote(file_info['path'], safe='')}/raw?ref={quote(branch, safe='')}"
+            headers = {"PRIVATE-TOKEN": self.gitlab_api_key} if self.gitlab_api_key else {}
+            return api_url, headers
+        return None
+
+    def _download_text(self, url: str, headers: Dict[str, str]) -> Optional[str]:
+        response = self.session.get(url, headers=headers, timeout=20, stream=True)
+        try:
+            response.raise_for_status()
+            content_length = str(response.headers.get('Content-Length') or '')
+            if content_length.isdigit() and int(content_length) > self.MAX_CONTENT_SIZE:
                 return None
 
             chunks: list[bytes] = []
@@ -467,18 +555,64 @@ class ApiClient:
             for chunk in response.iter_content(chunk_size=8192):
                 total += len(chunk)
                 if total > self.MAX_CONTENT_SIZE:
-                    response.close()
                     return None
                 chunks.append(chunk)
+        finally:
             response.close()
+        return b"".join(chunks).decode("utf-8", errors="replace")
 
-            raw = b"".join(chunks)
-            try:
-                return raw.decode("utf-8")
-            except UnicodeDecodeError:
-                return raw.decode("utf-8", errors="replace")
-        except (requests.exceptions.RequestException, ValueError, KeyError):
+    def _http_failure(self, response: Optional[requests.Response], host: str, attempt: int) -> Tuple[str, Optional[float]]:
+        if response is None:
+            return "HTTP error", None
+        status = response.status_code
+        reply_headers = response.headers
+        remaining = reply_headers.get("X-RateLimit-Remaining", reply_headers.get("RateLimit-Remaining"))
+        wait = _header_seconds(reply_headers.get("Retry-After"))
+        if wait is None and status in RATE_LIMIT_STATUS_CODES and str(remaining) == "0":
+            reset_at = _header_seconds(reply_headers.get("X-RateLimit-Reset", reply_headers.get("RateLimit-Reset")))
+            if reset_at is not None:
+                wait = max(reset_at - time.time(), 1.0)
+        if wait is None and status in RETRYABLE_STATUS_CODES:
+            wait = float(2 ** (attempt - 1))
+        if wait is not None and wait > MAX_DOWNLOAD_WAIT_SECONDS:
+            self._rate_limit_resets()[host] = time.time() + wait
+            return RATE_LIMIT_FAILURE, None
+        return f"HTTP {status}", wait
+
+    def get_repository_file_content(self, file_info: Dict[str, Any]) -> Optional[str]:
+        file_info.pop(FETCH_ERROR_KEY, None)
+        path, content_hash = str(file_info.get('path') or ''), str(file_info.get('sha') or '')
+        try:
+            request = self._download_request(file_info)
+        except KeyError as exc:
+            return self._download_failed(file_info, f"missing {exc.args[0]}")
+        if request is None:
             return None
+        url, headers = request
+        host = urlparse(url).hostname or ''
+        failure: Optional[str] = RATE_LIMIT_FAILURE if self._rate_limit_resets().get(host, 0.0) > time.time() else None
+        attempt = 0
+        while failure is None:
+            attempt += 1
+            wait: Optional[float]
+            try:
+                content = self._download_text(url, headers)
+                clear_download_failure(path, content_hash)
+                return content
+            except requests.exceptions.HTTPError as exc:
+                failure, wait = self._http_failure(exc.response, host, attempt)
+            except requests.exceptions.RequestException as exc:
+                failure, wait = type(exc).__name__, float(2 ** (attempt - 1))
+            if wait is not None and attempt < DOWNLOAD_ATTEMPTS:
+                time.sleep(wait)
+                failure = None
+        return self._download_failed(file_info, failure)
+
+    def _download_failed(self, file_info: Dict[str, Any], reason: str) -> None:
+        file_info[FETCH_ERROR_KEY] = reason
+        mark_download_failure(str(file_info.get('path') or ''), str(file_info.get('sha') or ''))
+        logging.warning("Download failed for %s: %s", file_info.get('path'), reason)
+        return None
 
     _ALLOWED_AI_HOSTS = {"localhost", "127.0.0.1", "::1"}
     _ALLOWED_SCHEMES = {"http", "https"}
@@ -499,7 +633,7 @@ class ApiClient:
             for _, _, _, _, sockaddr in resolved:
                 addr = ipaddress.ip_address(sockaddr[0])
                 if not addr.is_loopback:
-                    logging.warning(f"Endpoint AI resolveu para endereco nao-loopback: {addr}")
+                    logging.warning(f"Endpoint de IA resolveu para endereço fora do loopback: {addr}")
                     return False
         except (socket.gaierror, ValueError, OSError) as e:
             logging.error(f"Falha ao resolver endpoint AI: {e}")
@@ -511,18 +645,39 @@ class ApiClient:
         if not self._is_safe_ai_endpoint(): return ["Erro: Endpoint deve ser localhost"]
         try:
             base_url = "/".join(self.ai_endpoint.split('/')[:3])
-            response = self.session.get(f"{base_url}/api/tags", timeout=5)
-            return [model['name'] for model in response.json().get("models", [])]
+            response = self.ai_session.get(f"{base_url}/api/tags", timeout=5, allow_redirects=False)
+            data = response.json()
+            models = data.get("models") if isinstance(data, dict) else None
+            if response.status_code != 200 or not isinstance(models, list):
+                return ["Ollama não encontrado"]
+            return [model['name'] for model in models if isinstance(model, dict) and isinstance(model.get('name'), str)]
         except (requests.exceptions.RequestException, ValueError, KeyError):
             return ["Ollama não encontrado"]
+
+    def _ai_generate(self, model: str, prompt: str, timeout: int) -> str:
+        payload = {"model": model, "prompt": prompt, "stream": False, "options": {"num_ctx": AI_CONTEXT_TOKENS}}
+        response = self.ai_session.post(self.ai_endpoint, json=payload, timeout=timeout, allow_redirects=False)
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        reported = data.get("error") if isinstance(data, dict) else None
+        if isinstance(reported, str) and reported.strip():
+            raise AiServiceError(reported.strip()[:200])
+        response.raise_for_status()
+        answer = data.get("response") if isinstance(data, dict) else None
+        if response.status_code != 200 or not isinstance(answer, str):
+            raise AiServiceError(f"resposta inesperada (HTTP {response.status_code})")
+        return answer.strip()
 
     def get_ai_summary(self, model: str, prompt: str) -> str:
         if not self.ai_endpoint or not model: return "Erro configuração IA"
         if not self._is_safe_ai_endpoint(): return "Erro: Endpoint deve ser localhost"
         try:
-            payload = {"model": model, "prompt": prompt, "stream": False}
-            response = self.session.post(self.ai_endpoint, json=payload, timeout=300)
-            return response.json().get("response", "").strip()
+            return self._ai_generate(model, prompt, 300)
+        except AiServiceError as e:
+            logging.warning("IA recusou o pedido de summary: %s", e)
+            return f"{AI_REFUSAL_PREFIX} {e}"
         except requests.exceptions.Timeout:
             logging.warning("Timeout ao contatar IA para summary")
             return "Erro: Timeout na IA"
@@ -534,9 +689,10 @@ class ApiClient:
         if not self.ai_endpoint or not model: return "FALHA"
         if not self._is_safe_ai_endpoint(): return "FALHA"
         try:
-            payload = {"model": model, "prompt": prompt, "stream": False}
-            response = self.session.post(self.ai_endpoint, json=payload, timeout=60)
-            return response.json().get("response", "").strip()
+            return self._ai_generate(model, prompt, 60)
+        except AiServiceError as e:
+            logging.warning("IA recusou o pedido de judge: %s", e)
+            return "FALHA"
         except requests.exceptions.Timeout:
             logging.warning("Timeout ao contatar IA para judge")
             return "FALHA"

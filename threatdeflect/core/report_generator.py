@@ -20,7 +20,9 @@
 import datetime
 import hashlib
 import logging
+import math
 import re
+import unicodedata
 from typing import Dict, Any, List, Optional, Tuple
 from html import escape as _html_escape
 from urllib.parse import quote
@@ -37,11 +39,33 @@ from xlsxwriter.format import Format
 from xlsxwriter.workbook import Workbook
 from xlsxwriter.worksheet import Worksheet
 
+from threatdeflect.core.sarif import SCAN_ERROR_TYPE, printable_data, printable_text
 from threatdeflect.utils.utils import defang_ioc, resource_path, safe_get, detect_visual_spoofing
 
 
+PDF_FONT = 'DejaVuSans'
+PDF_FONT_BOLD = 'DejaVuSans-Bold'
+
+
+def _glyph_or_code(char: str, glyphs: Dict[int, int]) -> str:
+    code = ord(char)
+    if code in glyphs or unicodedata.category(char)[0] not in "LNSP":
+        return char
+    return f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}"
+
+
+def pdf_glyph_safe(text: str) -> str:
+    if text.isascii():
+        return text
+    try:
+        glyphs = pdfmetrics.getFont(PDF_FONT).face.charToGlyph
+    except (LookupError, AttributeError):
+        return text
+    return "".join(_glyph_or_code(char, glyphs) for char in text)
+
+
 def xml_escape(value: str) -> str:
-    return _html_escape(value, quote=False)
+    return _html_escape(pdf_glyph_safe(value), quote=False)
 
 
 def inline_markup(text: str) -> str:
@@ -49,19 +73,106 @@ def inline_markup(text: str) -> str:
     return re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", escaped)
 
 
+EXCEL_URL_MAX_LENGTH = 2079
+EXCEL_URLS_PER_SHEET = 65530
+EXCEL_URL_ESCAPED = re.compile(r'[%"\s<>\\\[\]`^{}]')
+PDF_CELL_LIMIT = 5000
+PDF_SUMMARY_TABLE_MAX_COLUMNS = 12
+
+
+def shorten_middle(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    head = (limit - 1) // 2
+    return text[:head] + "…" + text[len(text) - (limit - 1 - head):]
+
+
 def pdf_text(value: Any) -> str:
-    return xml_escape(str(value))
+    return xml_escape(shorten_middle(str(value), PDF_CELL_LIMIT))
+
+
+def excel_link_fits(url: str) -> bool:
+    return len(url.encode("utf-16-le", "replace")) // 2 + 2 * len(EXCEL_URL_ESCAPED.findall(url)) <= EXCEL_URL_MAX_LENGTH
+
+
+def as_count(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) else None
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+NOT_FOUND_LABEL = "Não encontrado"
+NOT_ANALYSED_LABEL = "Não analisado"
+VT_DETECTIONS = 'virustotal.data.attributes.last_analysis_stats.malicious'
+
+
+def unknown_to_virustotal(results: Any) -> bool:
+    return safe_get(results, 'virustotal.error') == 'Not Found'
+
+
+def repo_failure(repo: Dict[str, Any]) -> str:
+    return str(repo.get('error') or "")
+
+
+def repo_notes(repo: Dict[str, Any]) -> List[str]:
+    notes = [str(note) for note in repo.get('notes', []) or []]
+    failure = repo_failure(repo)
+    if failure and not any(failure in note for note in notes):
+        notes.append(f"{NOT_ANALYSED_LABEL}: {failure}")
+    return notes
+
+
+def pdf_detections(results: Any) -> Any:
+    return NOT_FOUND_LABEL if unknown_to_virustotal(results) else safe_get(results, VT_DETECTIONS, 'N/A')
+
+
+RISK_BANDS: Tuple[Tuple[int, str], ...] = ((90, 'CRITICAL'), (70, 'HIGH'), (40, 'MEDIUM'))
+
+
+def risk_band(score: Any) -> str:
+    value = as_count(score) or 0
+    for threshold, band in RISK_BANDS:
+        if value > threshold:
+            return band
+    return 'LOW'
+
+
+def as_items(value: Any) -> List[Any]:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return list(value)
+    return [value]
+
+
+def cell_value(value: Any) -> Any:
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    return str(value)
 
 
 class ReportGenerator:
     """Gera relatórios em Excel e PDF a partir dos resultados da análise."""
 
     def __init__(self, ip_results: Optional[Dict] = None, url_results: Optional[Dict] = None, file_results: Optional[Dict] = None, repo_results: Optional[List] = None, executive_summary: str = ""):
-        self.ip_results = ip_results or {}
-        self.url_results = url_results or {}
-        self.file_results = file_results or {}
-        self.repo_results = repo_results or []
-        self.executive_summary = executive_summary
+        self.ip_results = printable_data(ip_results or {})
+        self.url_results = printable_data(url_results or {})
+        self.file_results = printable_data(file_results or {})
+        self.repo_results = printable_data(repo_results or [])
+        self.executive_summary = printable_text(executive_summary or "")
         self.generation_time = datetime.datetime.now().strftime("%d-%m-%Y %H:%M:%S")
 
         all_urls_to_check = set(self.url_results.keys())
@@ -137,6 +248,12 @@ class ReportGenerator:
             ws.write(f'B{row}', defang_ioc(url), formats['cell'])
             row += 1
 
+    def _analysis_type(self) -> str:
+        has_iocs = bool(self.ip_results or self.url_results or self.file_results)
+        if self.repo_results and has_iocs:
+            return "Repositórios, IOCs / Arquivos"
+        return "Repositórios" if self.repo_results else "IOCs / Arquivos"
+
     def _write_executive_summary_sheet(self, workbook: Workbook, formats: Dict[str, Format]) -> None:
         ws = workbook.add_worksheet("Resumo Executivo")
         ws.set_column('A:A', 25)
@@ -170,7 +287,7 @@ class ReportGenerator:
         ws.set_row(0, 30)
 
         total_targets = len(self.ip_results) + len(self.url_results) + len(self.file_results) + len(self.repo_results)
-        analysis_type = "Repositórios" if self.repo_results else "IOCs / Arquivos"
+        analysis_type = self._analysis_type()
         meta = [
             ("Classificação:", "TLP:AMBER — Uso interno autorizado"),
             ("Data/Hora:", self.generation_time),
@@ -193,9 +310,16 @@ class ReportGenerator:
         ws.merge_range(f'A{row + 1}:B{row + 1}', self.executive_summary, summary_fmt)
 
     @staticmethod
+    def _write_link(ws: Any, cell: str, url: str, cell_format: Format, text: Optional[str] = None) -> None:
+        if excel_link_fits(url) and getattr(ws, 'hlink_count', 0) < EXCEL_URLS_PER_SHEET:
+            if ws.write_url(cell, url, cell_format, text) == 0:
+                return
+        ws.write(cell, url if text is None else text, cell_format)
+
+    @staticmethod
     def _write_repo_cell(ws: Any, cell: str, repo_url: str, formats: Dict[str, Format]) -> None:
         if repo_url.startswith(("http://", "https://")):
-            ws.write_url(cell, repo_url, formats['url'], repo_url)
+            ReportGenerator._write_link(ws, cell, repo_url, formats['url'], repo_url)
         else:
             ws.write(cell, repo_url, formats['cell'])
 
@@ -217,17 +341,21 @@ class ReportGenerator:
 
         for row_num, res in enumerate(self.repo_results, 2):
             score = res.get('risk_score', 0)
-            score_format = formats['score_crit'] if score > 90 else (formats['score_high'] if score > 70 else (formats['score_med'] if score > 40 else formats['cell']))
+            score_format = self._severity_format(risk_band(score), formats)
             findings = res.get('findings', [])
             stats = res.get('stats', {}) or {}
             self._write_repo_cell(ws, f'A{row_num}', res.get('url', ''), formats)
-            ws.write(f'B{row_num}', f"{score}/100", score_format)
-            for column, level in zip("CDEF", ("CRITICAL", "HIGH", "MEDIUM", "LOW")):
-                ws.write(f'{column}{row_num}', sum(1 for f in findings if f.get('severity') == level), formats['cell'])
-            ws.write(f'G{row_num}', len(res.get('review', [])), formats['cell'])
+            if repo_failure(res):
+                ws.write(f'B{row_num}', NOT_ANALYSED_LABEL, formats['cell'])
+                ws.write_row(f'C{row_num}', ["-"] * 5, formats['cell'])
+            else:
+                ws.write(f'B{row_num}', f"{score}/100", score_format)
+                for column, level in zip("CDEF", ("CRITICAL", "HIGH", "MEDIUM", "LOW")):
+                    ws.write(f'{column}{row_num}', sum(1 for f in findings if f.get('severity') == level), formats['cell'])
+                ws.write(f'G{row_num}', len(res.get('review', [])), formats['cell'])
             ws.write(f'H{row_num}', stats.get('files_inspected', ''), formats['cell'])
             ws.write(f'I{row_num}', stats.get('files_ignored', ''), formats['cell'])
-            ws.write(f'J{row_num}', "\n".join(res.get('notes', [])), formats['wrap'])
+            ws.write(f'J{row_num}', "\n".join(repo_notes(res)), formats['wrap'])
 
     def _write_repo_findings_sheet(self, workbook: Workbook, formats: Dict[str, Format]) -> None:
         ws = workbook.add_worksheet("Repo - Achados")
@@ -246,7 +374,9 @@ class ReportGenerator:
             repo_url = res.get('url', '')
             if not res.get('findings'):
                 self._write_repo_cell(ws, f'A{row_num}', repo_url, formats)
-                ws.write_row(f'B{row_num}', ["Nenhum achado", "-", "-", "-", "-", "-", "-", "-", "-"], formats['cell'])
+                failure = repo_failure(res)
+                outcome = [NOT_ANALYSED_LABEL, "-", "-", "-", "-", "-", failure, "-", "-"] if failure else ["Nenhum achado"] + ["-"] * 8
+                ws.write_row(f'B{row_num}', outcome, formats['cell'])
                 row_num += 1
                 continue
 
@@ -328,8 +458,9 @@ class ReportGenerator:
                 repo_url = res.get('url')
                 for ioc in res.get('extracted_iocs', []):
                     ioc_string = ioc.get('ioc')
-                    vt_malicious = safe_get(ioc, 'reputation.virustotal.data.attributes.last_analysis_stats.malicious')
-                    vt_malicious_count = vt_malicious if vt_malicious is not None else "N/A"
+                    vt_malicious = as_count(safe_get(ioc, 'reputation.virustotal.data.attributes.last_analysis_stats.malicious'))
+                    vt_missing = NOT_FOUND_LABEL if unknown_to_virustotal(ioc.get('reputation')) else "N/A"
+                    vt_malicious_count = vt_malicious if vt_malicious is not None else vt_missing
                     
                     score_format = formats['cell']
                     if vt_malicious is not None and vt_malicious > 0:
@@ -358,26 +489,28 @@ class ReportGenerator:
 
         for row_num, (ip, results) in enumerate(self.ip_results.items(), 2):
             ws.write(f'A{row_num}', defang_ioc(ip), formats['cell'])
-            ws.write_url(f'B{row_num}', f'https://www.virustotal.com/gui/ip-address/{ip}', formats['cell'])
-            ws.write_url(f'C{row_num}', f'https://www.abuseipdb.com/check/{ip}', formats['cell'])
+            self._write_link(ws, f'B{row_num}', f'https://www.virustotal.com/gui/ip-address/{ip}', formats['cell'])
+            self._write_link(ws, f'C{row_num}', f'https://www.abuseipdb.com/check/{ip}', formats['cell'])
             
-            vt_malicious = safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious')
-            ws.write(f'D{row_num}', vt_malicious if vt_malicious is not None else "Falha", formats['score_high'] if vt_malicious and vt_malicious > 0 else formats['cell'])
-            ws.write(f'G{row_num}', safe_get(results, 'virustotal.data.attributes.as_owner', 'N/A'), formats['cell'])
+            vt_malicious = as_count(safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious'))
+            vt_missing = NOT_FOUND_LABEL if unknown_to_virustotal(results) else "Falha"
+            ws.write(f'D{row_num}', vt_malicious if vt_malicious is not None else vt_missing, formats['score_high'] if vt_malicious and vt_malicious > 0 else formats['cell'])
+            ws.write(f'G{row_num}', cell_value(safe_get(results, 'virustotal.data.attributes.as_owner', 'N/A')), formats['cell'])
             
-            abuse_score = safe_get(results, 'abuseipdb.data.abuseConfidenceScore')
+            abuse_score = as_count(safe_get(results, 'abuseipdb.data.abuseConfidenceScore'))
             score_format = formats['score_high'] if abuse_score and abuse_score >= 90 else (formats['score_med'] if abuse_score and abuse_score >= 50 else formats['cell'])
             ws.write(f'E{row_num}', abuse_score if abuse_score is not None else "Falha", score_format)
-            ws.write(f'F{row_num}', safe_get(results, 'abuseipdb.data.countryCode', 'N/A'), formats['cell'])
+            ws.write(f'F{row_num}', cell_value(safe_get(results, 'abuseipdb.data.countryCode', 'N/A')), formats['cell'])
 
             if shodan := results.get('shodan'):
-                if shodan.get('error') == 'Not Found': ws.write_row(f'H{row_num}', ['Não encontrado'] * 4, formats['cell'])
+                if not isinstance(shodan, dict): ws.write_row(f'H{row_num}', ['Falha'] * 4, formats['cell'])
+                elif shodan.get('error') == 'Not Found': ws.write_row(f'H{row_num}', ['Não encontrado'] * 4, formats['cell'])
                 elif shodan.get('error'): ws.write_row(f'H{row_num}', ['Falha'] * 4, formats['cell'])
                 else:
-                    ws.write(f'H{row_num}', ", ".join(map(str, shodan.get('ports', []))), formats['wrap'])
-                    ws.write(f'I{row_num}', shodan.get('org', 'N/A'), formats['wrap'])
-                    ws.write(f'J{row_num}', ", ".join(defang_ioc(h) for h in shodan.get('hostnames', [])), formats['wrap'])
-                    ws.write(f'K{row_num}', ", ".join(shodan.get('vulns', [])) or "Nenhuma", formats['wrap'])
+                    ws.write(f'H{row_num}', ", ".join(map(str, as_items(shodan.get('ports')))), formats['wrap'])
+                    ws.write(f'I{row_num}', cell_value(shodan.get('org', 'N/A')), formats['wrap'])
+                    ws.write(f'J{row_num}', ", ".join(defang_ioc(str(h)) for h in as_items(shodan.get('hostnames'))), formats['wrap'])
+                    ws.write(f'K{row_num}', ", ".join(map(str, as_items(shodan.get('vulns')))) or "Nenhuma", formats['wrap'])
 
     def _write_url_sheet(self, workbook: Workbook, formats: Dict[str, Format]) -> None:
         """Escreve os resultados da análise de URL em uma nova planilha."""
@@ -389,8 +522,10 @@ class ReportGenerator:
         for row_num, (url, results) in enumerate(self.url_results.items(), 2):
             
             vt_id = safe_get(results, 'virustotal.data.id')
+            if not isinstance(vt_id, str):
+                vt_id = None
 
-            if vt_id and isinstance(vt_id, str) and vt_id.startswith('u-'):
+            if vt_id and vt_id.startswith('u-'):
                 parts = vt_id.split('-')
                 if len(parts) > 1:
                     vt_id = parts[1] 
@@ -404,10 +539,7 @@ class ReportGenerator:
                 except Exception:
                     vt_link = f"https://www.virustotal.com/gui/domain/{url}"
 
-            vt_malicious = safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious')
-            
-            if vt_malicious is None:
-                vt_malicious = safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious')
+            vt_malicious = as_count(safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious'))
 
             
             if warning_type := self.spoofing_warnings.get(url):
@@ -416,19 +548,22 @@ class ReportGenerator:
             else:
                 ws.write(f'A{row_num}', defang_ioc(url), formats['wrap'])
             
-            ws.write_url(f'B{row_num}', vt_link, formats['cell'])
+            self._write_link(ws, f'B{row_num}', vt_link, formats['cell'])
             
             if vt_malicious is not None:
                 style = formats['score_high'] if vt_malicious > 0 else formats['cell']
                 ws.write(f'C{row_num}', vt_malicious, style)
             else:
-                ws.write(f'C{row_num}', "Falha", formats['cell'])
+                ws.write(f'C{row_num}', NOT_FOUND_LABEL if unknown_to_virustotal(results) else "Falha", formats['cell'])
             
-            if uh := results.get('urlhaus'):
+            uh = results.get('urlhaus')
+            if uh and not isinstance(uh, dict):
+                ws.write_row(f'D{row_num}', ['Falha', 'N/A'], formats['cell'])
+            elif uh:
                 status = uh.get('url_status', 'N/A')
                 if uh.get('query_status') == 'ok':
-                    ws.write(f'D{row_num}', status, formats['score_high'] if status == 'online' else formats['cell'])
-                    ws.write(f'E{row_num}', ", ".join(uh.get('tags', [])) or "N/A", formats['cell'])
+                    ws.write(f'D{row_num}', cell_value(status), formats['score_high'] if status == 'online' else formats['cell'])
+                    ws.write(f'E{row_num}', ", ".join(map(str, as_items(uh.get('tags')))) or "N/A", formats['cell'])
                 elif uh.get('query_status') == 'no_results': 
                     ws.write_row(f'D{row_num}', ['Não encontrado', 'N/A'], formats['cell'])
                 else: 
@@ -442,25 +577,25 @@ class ReportGenerator:
         ws.set_column('A:A', 30); ws.set_column('B:B', 65); ws.set_column('C:C', 65); ws.set_column('D:G', 20)
         
         for row_num, (f_hash, results) in enumerate(self.file_results.items(), 2):
-            ws.write(f'A{row_num}', results.get('filename', 'N/A'), formats['cell'])
+            ws.write(f'A{row_num}', cell_value(results.get('filename', 'N/A')), formats['cell'])
             ws.write(f'B{row_num}', f_hash, formats['cell'])
-            ws.write_url(f'C{row_num}', f'https://www.virustotal.com/gui/file/{f_hash}', formats['cell'])
+            self._write_link(ws, f'C{row_num}', f'https://www.virustotal.com/gui/file/{f_hash}', formats['cell'])
             
-            vt_malicious = safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious')
-            if safe_get(results, 'virustotal.error') == 'Not Found':
-                ws.write(f'D{row_num}', 'Não encontrado', formats['cell'])
+            vt_malicious = as_count(safe_get(results, 'virustotal.data.attributes.last_analysis_stats.malicious'))
+            if unknown_to_virustotal(results):
+                ws.write(f'D{row_num}', NOT_FOUND_LABEL, formats['cell'])
                 ws.write_row(f'F{row_num}', ['N/A'] * 2, formats['cell'])
             elif vt_malicious is not None:
                 ws.write(f'D{row_num}', vt_malicious, formats['score_high'] if vt_malicious > 0 else formats['cell'])
-                ws.write(f'F{row_num}', safe_get(results, 'virustotal.data.attributes.trid.0.file_type', 'N/A'), formats['wrap'])
-                ws.write(f'G{row_num}', safe_get(results, 'virustotal.data.attributes.size', 'N/A'), formats['wrap'])
+                ws.write(f'F{row_num}', cell_value(safe_get(results, 'virustotal.data.attributes.trid.0.file_type', 'N/A')), formats['wrap'])
+                ws.write(f'G{row_num}', cell_value(safe_get(results, 'virustotal.data.attributes.size', 'N/A')), formats['wrap'])
             else:
                 ws.write(f'D{row_num}', 'Falha', formats['cell'])
                 ws.write_row(f'F{row_num}', ['N/A'] * 2, formats['cell'])
 
             mb_status = safe_get(results, 'malwarebazaar.query_status')
             if mb_status == 'ok':
-                threat_name = safe_get(results, 'malwarebazaar.data.0.signature')
+                threat_name = cell_value(safe_get(results, 'malwarebazaar.data.0.signature'))
                 ws.write(f'E{row_num}', threat_name, formats['score_high'] if threat_name else formats['cell'])
             elif mb_status == 'hash_not_found': ws.write(f'E{row_num}', 'Não encontrado', formats['cell'])
             else: ws.write(f'E{row_num}', 'Falha', formats['cell'])
@@ -520,8 +655,8 @@ class ReportGenerator:
     COLOR_BORDER = HexColor('#CBD5E1')
 
     def _setup_pdf_styles(self) -> Tuple[str, str, Dict[str, ParagraphStyle]]:
-        font_name = 'DejaVuSans'
-        font_name_bold = 'DejaVuSans-Bold'
+        font_name = PDF_FONT
+        font_name_bold = PDF_FONT_BOLD
         try:
             pdfmetrics.registerFont(TTFont(font_name, resource_path('DejaVuSans.ttf')))
             pdfmetrics.registerFont(TTFont(font_name_bold, resource_path('DejaVuSans-Bold.ttf')))
@@ -589,22 +724,28 @@ class ReportGenerator:
                 while i < len(lines) and lines[i].strip().startswith('|'):
                     table_lines.append(lines[i].strip())
                     i += 1
+                content_lines = [t_line for t_line in table_lines if not re.match(r'^[|: -]+$', t_line)]
+                if max((t_line.strip('|').count('|') + 1 for t_line in content_lines), default=0) > PDF_SUMMARY_TABLE_MAX_COLUMNS:
+                    for t_line in content_lines:
+                        story.append(Paragraph(inline_markup(t_line.strip('|').strip()), styles['Justify']))
+                    story.append(Spacer(1, 0.15 * inch))
+                    continue
                 for idx, t_line in enumerate(table_lines):
                     if re.match(r'^[|: -]+$', t_line):
                         continue
                     if idx == 0:
-                        cells = [Paragraph(inline_markup(cell.strip()), styles['TableCellBold']) for cell in t_line.strip('|').split('|')]
+                        cells = [Paragraph(inline_markup(shorten_middle(cell.strip(), PDF_CELL_LIMIT)), styles['TableCellBold']) for cell in t_line.strip('|').split('|')]
                     else:
                         cells = []
                         for cell in t_line.strip('|').split('|'):
-                            cell_text = inline_markup(cell.strip())
+                            cell_text = inline_markup(shorten_middle(cell.strip(), PDF_CELL_LIMIT))
                             if cell.strip().upper() in ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW'):
                                 cells.append(self._severity_cell_style(cell, styles))
                             else:
                                 cells.append(Paragraph(cell_text, styles['TableCell']))
                     table_data.append(cells)
                 if table_data:
-                    pdf_table = Table(table_data, hAlign='LEFT', repeatRows=1)
+                    pdf_table = Table(table_data, hAlign='LEFT', repeatRows=1, splitInRow=1)
                     table_style = TableStyle([
                         ('BACKGROUND', (0, 0), (-1, 0), self.COLOR_HEADER_BG),
                         ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
@@ -620,13 +761,19 @@ class ReportGenerator:
                     story.append(Spacer(1, 0.15 * inch))
                 continue
 
-            if line.startswith('### '):
-                story.append(Paragraph(inline_markup(line.lstrip('# ').strip()), styles['h3']))
-            elif line.startswith('## '):
-                story.append(Paragraph(inline_markup(line.lstrip('# ').strip()), styles['h2']))
-            elif line.startswith(('-', '•')) or re.match(r'^[0-9]+\.', line):
-                bullet_text = re.sub(r'^[0-9-•.]+\s*', '', line)
-                p_text = f"&nbsp;&nbsp;•&nbsp;&nbsp;{inline_markup(bullet_text)}"
+            heading = re.match(r'^(#{1,6})\s+(.*)$', line)
+            bullet = re.match(r'^[-*•]\s+(.*)$', line)
+            numbered = re.match(r'^(\d{1,3})[.)]\s+(.*)$', line)
+            if heading:
+                level = min(len(heading.group(1)), 3)
+                story.append(Paragraph(inline_markup(heading.group(2).strip()), styles[f'h{level}']))
+            elif re.match(r'^(-{3,}|\*{3,}|_{3,})$', line):
+                story.append(HRFlowable(width="100%", thickness=0.5, color=self.COLOR_BORDER, spaceBefore=4, spaceAfter=4))
+            elif bullet:
+                p_text = f"&nbsp;&nbsp;•&nbsp;&nbsp;{inline_markup(bullet.group(1))}"
+                story.append(Paragraph(p_text, styles['Justify']))
+            elif numbered:
+                p_text = f"&nbsp;&nbsp;{numbered.group(1)}.&nbsp;&nbsp;{inline_markup(numbered.group(2))}"
                 story.append(Paragraph(p_text, styles['Justify']))
             elif line:
                 story.append(Paragraph(inline_markup(line), styles['Justify']))
@@ -651,12 +798,12 @@ class ReportGenerator:
             header = [Paragraph(h, styles['TableCellBold']) for h in ['IP', 'VT Det.', 'Abuse Score', 'País', 'Provedor']]
             data = [header] + [[
                 Paragraph(pdf_text(defang_ioc(ip)), styles['TableCell']),
-                Paragraph(pdf_text(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
+                Paragraph(pdf_text(pdf_detections(res)), styles['TableCell']),
                 Paragraph(pdf_text(safe_get(res, 'abuseipdb.data.abuseConfidenceScore', 'N/A')), styles['TableCell']),
                 Paragraph(pdf_text(safe_get(res, 'abuseipdb.data.countryCode', 'N/A')), styles['TableCell']),
                 Paragraph(pdf_text(safe_get(res, 'virustotal.data.attributes.as_owner', 'N/A')), styles['TableCell'])
             ] for ip, res in self.ip_results.items()]
-            table = Table(data, colWidths=[1.2*inch, 0.6*inch, 0.8*inch, 0.5*inch, 3*inch], hAlign='LEFT'); table.setStyle(style)
+            table = Table(data, colWidths=[1.2*inch, 0.9*inch, 0.8*inch, 0.5*inch, 2.7*inch], hAlign='LEFT', splitInRow=1); table.setStyle(style)
             story.extend([table, Spacer(1, 0.2*inch)])
 
         if self.url_results:
@@ -670,12 +817,12 @@ class ReportGenerator:
                 
                 row = [
                     Paragraph(pdf_text(url_text), styles['TableCell']),
-                    Paragraph(pdf_text(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
+                    Paragraph(pdf_text(pdf_detections(res)), styles['TableCell']),
                     Paragraph(pdf_text(safe_get(res, 'urlhaus.url_status', 'N/A')), styles['TableCell'])
                 ]
                 data.append(row)
             
-            table = Table(data, colWidths=[5.4*inch, 0.7*inch, 0.9*inch], hAlign='LEFT'); table.setStyle(style)
+            table = Table(data, colWidths=[5.2*inch, 0.9*inch, 0.9*inch], hAlign='LEFT', splitInRow=1); table.setStyle(style)
             story.extend([table, Spacer(1, 0.2*inch)])
 
         if self.file_results:
@@ -684,10 +831,10 @@ class ReportGenerator:
             data = [header] + [[
                 Paragraph(pdf_text(defang_ioc(res.get('filename', 'N/A'))), styles['TableCell']),
                 Paragraph(pdf_text(f'{f_hash[:20]}...'), styles['TableCell']),
-                Paragraph(pdf_text(safe_get(res, 'virustotal.data.attributes.last_analysis_stats.malicious', 'N/A')), styles['TableCell']),
+                Paragraph(pdf_text(pdf_detections(res)), styles['TableCell']),
                 Paragraph(pdf_text(safe_get(res, 'malwarebazaar.data.0.signature', 'N/A')), styles['TableCell'])
             ] for f_hash, res in self.file_results.items()]
-            table = Table(data, colWidths=[2.3*inch, 2.3*inch, 0.7*inch, 1.7*inch], hAlign='LEFT'); table.setStyle(style)
+            table = Table(data, colWidths=[2.3*inch, 2.3*inch, 0.9*inch, 1.5*inch], hAlign='LEFT', splitInRow=1); table.setStyle(style)
             story.extend([table, Spacer(1, 0.2*inch)])
         
         return story
@@ -747,12 +894,14 @@ class ReportGenerator:
 
     def _build_metadata_box(self, styles: Dict) -> List:
         total_targets = len(self.ip_results) + len(self.url_results) + len(self.file_results) + len(self.repo_results)
-        analysis_type = "Repositórios" if self.repo_results else "IOCs / Arquivos"
+        analysis_type = self._analysis_type()
 
         finding_count = 0
         critical_count = 0
         for repo in self.repo_results:
             for f in repo.get('findings', []):
+                if f.get('type') == SCAN_ERROR_TYPE:
+                    continue
                 finding_count += 1
                 if f.get('severity') == 'CRITICAL':
                     critical_count += 1
@@ -764,6 +913,9 @@ class ReportGenerator:
         ]
         if self.repo_results:
             meta_items.append(("Achados:", f"{finding_count} ({critical_count} críticos)"))
+            failed_count = sum(1 for repo in self.repo_results if repo_failure(repo))
+            if failed_count:
+                meta_items.append(("Repositórios não analisados:", f"{failed_count} de {len(self.repo_results)}"))
 
         meta_data = []
         for label, value in meta_items:
@@ -792,7 +944,7 @@ class ReportGenerator:
             story.extend(self._build_metadata_box(styles))
 
             story.append(HRFlowable(width="100%", thickness=1, color=self.COLOR_ACCENT, spaceBefore=4, spaceAfter=8))
-            story.extend(self._build_ai_summary_story(summary_text, styles))
+            story.extend(self._build_ai_summary_story(printable_text(summary_text or ""), styles))
 
             story.extend(self._build_security_warnings_story(styles))
 
@@ -801,10 +953,8 @@ class ReportGenerator:
             story.append(Paragraph("Relatório Detalhado de Indicadores", styles['h2']))
             story.append(Spacer(1, 0.1 * inch))
 
-            if self.repo_results:
-                story.extend(self._build_repo_table_story(styles, font_name_bold))
-            else:
-                story.extend(self._build_ioc_tables_story(styles, font_name_bold))
+            story.extend(self._build_repo_table_story(styles, font_name_bold))
+            story.extend(self._build_ioc_tables_story(styles, font_name_bold))
 
             doc.build(story, onFirstPage=self._draw_footer, onLaterPages=self._draw_footer)
         except Exception as e:
@@ -825,16 +975,17 @@ class ReportGenerator:
         for res in self.repo_results:
             repo_url = res.get('url', 'N/A')
             risk = res.get('risk_score', 0)
-            risk_color = self.SEVERITY_COLORS['CRITICAL'] if risk >= 70 else (self.SEVERITY_COLORS['HIGH'] if risk >= 40 else self.SEVERITY_COLORS['MEDIUM'] if risk >= 20 else self.SEVERITY_COLORS['LOW'])
-            risk_text = f"<font color='{risk_color.hexval()}'><b>{risk}/100</b></font>"
+            risk_color = self.SEVERITY_COLORS[risk_band(risk)]
+            failure = repo_failure(res)
+            risk_text = "-" if failure else f"<font color='{risk_color.hexval()}'><b>{risk}/100</b></font>"
             findings_list = res.get('findings', [])
 
             if not findings_list:
                 table_data.append([
-                    Paragraph(xml_escape(defang_ioc(repo_url)), styles['TableCell']),
+                    Paragraph(pdf_text(defang_ioc(repo_url)), styles['TableCell']),
                     Paragraph(risk_text, styles['TableCell']),
                     Paragraph("-", styles['TableCell']),
-                    Paragraph("Nenhum achado", styles['TableCell']),
+                    Paragraph(f"{NOT_ANALYSED_LABEL}: {pdf_text(failure)}" if failure else "Nenhum achado", styles['TableCell']),
                     Paragraph("-", styles['TableCell']),
                 ])
                 row_severity_colors.append(None)
@@ -843,19 +994,19 @@ class ReportGenerator:
             for finding in findings_list:
                 severity = finding.get('severity', 'N/A')
                 sev_color = self.SEVERITY_COLORS.get(severity, HexColor('#000000'))
-                sev_style = f"<font color='{sev_color.hexval()}'><b>{xml_escape(str(severity))}</b></font>"
+                sev_style = f"<font color='{sev_color.hexval()}'><b>{pdf_text(severity)}</b></font>"
                 location = str(finding.get('file', 'N/A'))
                 if finding.get('line'):
                     location = f"{location}:{finding['line']}"
-                detail = f"<b>{xml_escape(str(finding.get('type', '')))}</b><br/>{xml_escape(str(finding.get('description', 'N/A')))}"
+                detail = f"<b>{pdf_text(finding.get('type', ''))}</b><br/>{pdf_text(finding.get('description', 'N/A'))}"
                 if finding.get('evidence'):
-                    detail += f"<br/><font size='7' color='#475569'>{xml_escape(str(finding['evidence']))}</font>"
+                    detail += f"<br/><font size='7' color='#475569'>{pdf_text(finding['evidence'])}</font>"
                 table_data.append([
-                    Paragraph(xml_escape(defang_ioc(repo_url)), styles['TableCell']),
+                    Paragraph(pdf_text(defang_ioc(repo_url)), styles['TableCell']),
                     Paragraph(risk_text, styles['TableCell']),
                     Paragraph(sev_style, styles['TableCell']),
                     Paragraph(detail, styles['TableCell']),
-                    Paragraph(f"<i>{xml_escape(location)}</i>", styles['TableCell']),
+                    Paragraph(f"<i>{pdf_text(location)}</i>", styles['TableCell']),
                 ])
                 row_severity_colors.append(severity)
 
@@ -877,8 +1028,22 @@ class ReportGenerator:
             if sev == 'CRITICAL':
                 base_style.add('BACKGROUND', (2, row_idx + 1), (2, row_idx + 1), HexColor('#FEF2F2'))
 
-        table = Table(table_data, colWidths=[1.8 * inch, 0.6 * inch, 0.8 * inch, 2.5 * inch, 1.3 * inch], hAlign='LEFT', repeatRows=1)
+        table = Table(table_data, colWidths=[1.8 * inch, 0.6 * inch, 0.8 * inch, 2.5 * inch, 1.3 * inch], hAlign='LEFT', repeatRows=1, splitInRow=1)
         table.setStyle(base_style)
         story.extend([table, Spacer(1, 0.2 * inch)])
+        story.extend(self._build_repo_notes_story(styles))
 
+        return story
+
+    def _build_repo_notes_story(self, styles: Dict) -> List:
+        noted = [(res.get('url', 'N/A'), repo_notes(res)) for res in self.repo_results]
+        noted = [(repo_url, notes) for repo_url, notes in noted if notes]
+        if not noted:
+            return []
+
+        story: List = [Paragraph("Observações da Análise", styles['h3']), Spacer(1, 0.1 * inch)]
+        for repo_url, notes in noted:
+            story.append(Paragraph(f"<b>{pdf_text(defang_ioc(str(repo_url)))}</b>", styles['Normal']))
+            story.extend(Paragraph(f"•&nbsp;&nbsp;{pdf_text(note)}", styles['Normal']) for note in notes)
+            story.append(Spacer(1, 0.1 * inch))
         return story

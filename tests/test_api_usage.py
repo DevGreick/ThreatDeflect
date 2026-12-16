@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QLabel, QPushButton
 
 import threatdeflect
 from threatdeflect.api.api_client import ApiClient
-from threatdeflect.ui.main_gui import SettingsDialog, format_api_usage
+from threatdeflect.ui.main_gui import SettingsDialog
 from threatdeflect.ui.translations import T
 
 FAKE_KEY = "f" * 64
@@ -129,26 +129,6 @@ def test_gitlab_missing_project_keeps_its_message(client: ApiClient) -> None:
     assert result == {"error": "Projeto GitLab não encontrado"}
 
 
-def test_format_usage_shows_quota_and_hides_services_without_key() -> None:
-    text = format_api_usage({
-        "virustotal": {"daily_used": 12, "daily_allowed": 500},
-        "shodan": {"error": "Chave não configurada"},
-        "github": {"remaining": 4809, "limit": 5000, "resets_at": "16:49:31"},
-    })
-    assert text == "VT: 12/500 (diário) | GitHub: 4809/5000 (Reseta às 16:49:31)"
-
-
-def test_format_usage_explains_failures_of_configured_keys() -> None:
-    text = format_api_usage({
-        "virustotal": {"error": "chave recusada", "configured": True},
-        "shodan": {"remaining": 100, "allowed": 100},
-        "github": {"error": "indisponível", "configured": True},
-    })
-    assert text == "VT: chave recusada | Shodan: 100 restantes | GitHub: indisponível"
-
-
-def test_format_usage_without_data_asks_to_check_keys() -> None:
-    assert format_api_usage({}) == "Não foi possível buscar dados de uso. Verifique as chaves de API."
 
 
 TYPED_KEY = "typed-key-0123456789"

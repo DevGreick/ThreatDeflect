@@ -57,7 +57,7 @@ def test_run_ioc_analysis_no_targets_raises_error(monkeypatch, tmp_path):
     targets = "\n# Apenas comentários e linhas vazias\n"
     output_file = tmp_path / "report.xlsx"
 
-    with pytest.raises(NoValidTargetsError, match="Nenhum alvo valido"):
+    with pytest.raises(NoValidTargetsError, match="Nenhum alvo válido"):
         engine.run_ioc_analysis(targets, output_file)
 
 

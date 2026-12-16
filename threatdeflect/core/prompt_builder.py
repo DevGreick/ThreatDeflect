@@ -20,7 +20,7 @@ _LANG_INSTRUCTIONS = {
         'prioritize': "Priorize por severidade (CRITICAL > HIGH > MEDIUM > LOW).",
         'each_risk': "Cada risco deve ter: descrição, impacto e ação recomendada.",
         'no_data': "Se não há dados suficientes para uma seção, escreva 'Nenhum indicador relevante identificado.'",
-        'numbers_rule': "Números e métricas devem vir diretamente do dossiê.",
+        'numbers_rule': "Números e métricas devem vir diretamente do dossiê. Use os totais informados, sem contar os itens da lista.",
         'h_exec': "Resumo Executivo",
         'h_exec_desc': "(2-3 frases: escopo da análise, quantidade de alvos, veredicto geral)",
         'h_risk': "Panorama de Risco",
@@ -53,7 +53,7 @@ _LANG_INSTRUCTIONS = {
         'prioritize': "Prioritize by severity (CRITICAL > HIGH > MEDIUM > LOW).",
         'each_risk': "Each risk must include: description, impact and recommended action.",
         'no_data': "If there is not enough data for a section, write 'No relevant indicators identified.'",
-        'numbers_rule': "Numbers and metrics must come directly from the dossier.",
+        'numbers_rule': "Numbers and metrics must come directly from the dossier. Use the totals given, do not count the listed items.",
         'h_exec': "Executive Summary",
         'h_exec_desc': "(2-3 sentences: analysis scope, number of targets, overall verdict)",
         'h_risk': "Risk Overview",
@@ -310,12 +310,14 @@ def _generate_facts_from_data(analysis_data: Dict[str, Any]) -> str:
                 facts += f"URL: {repo_label} | Risco: {_metric(repo.get('risk_score', 0))}\n"
             if findings := repo.get('findings'):
                 ranked = _by_severity(findings)
+                facts += f"Total de achados: {len(ranked)} ({_severity_totals(ranked)})\n"
                 for finding in ranked[:finding_share]:
                     facts += f"[{_plain_label(finding.get('severity', 'N/A'))}] {_plain_label(finding.get('type', 'N/A'))} no arquivo {untrusted_field(finding.get('file', 'N/A'))}\n"
                 if len(ranked) > finding_share:
                     facts += _omitted_line(len(ranked) - finding_share, _severity_totals(ranked[finding_share:]))
             if iocs := repo.get('extracted_iocs'):
                 ranked_iocs = sorted(iocs, key=lambda ioc: -_detections(safe_get(ioc, f'reputation.{_VT_MALICIOUS}', 0)))
+                facts += f"Total de IOCs ocultos: {len(ranked_iocs)}\n"
                 for ioc in ranked_iocs[:ioc_share]:
                     facts += f"IOC Oculto: {untrusted_field(_sanitize_data(str(ioc.get('ioc'))), 300)} (Arquivo: {untrusted_field(ioc.get('source_file'))}, VT: {_vt_metric(ioc.get('reputation'))})\n"
                 if len(ranked_iocs) > ioc_share:

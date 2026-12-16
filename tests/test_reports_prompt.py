@@ -120,6 +120,19 @@ def test_dossier_prompt_stays_within_budget_with_many_items() -> None:
     assert "IPs (2000)" in prompt and "URLs (2000)" in prompt and "Arquivos (2000)" in prompt
 
 
+def test_dossier_states_the_totals_of_a_repository() -> None:
+    findings = [_finding(index) for index in range(800)] + [_finding(9000 + index, "CRITICAL") for index in range(4)]
+    iocs = [{"ioc": f"https://ioc{index}.example/x", "source_file": "a.js"} for index in range(500)]
+    repo = {"url": "https://example.com/org/repo", "risk_score": 80, "findings": findings, "extracted_iocs": iocs}
+    cut = build_dossier_prompt({"repositories": [repo]})
+    assert "itens omitidos" in cut
+    assert "Total de achados: 804 (CRITICAL: 4, LOW: 800)" in cut
+    assert "Total de IOCs ocultos: 500" in cut
+    whole = build_dossier_prompt(_dossier("https://example.com/org/repo"))
+    assert "Total de achados: 1 (HIGH: 1)" in whole
+    assert "Total de IOCs ocultos: 1" in whole
+
+
 def test_dossier_prompt_puts_the_most_detected_indicators_first() -> None:
     def detections(count: int) -> Dict[str, Any]:
         return {"virustotal": {"data": {"attributes": {"last_analysis_stats": {"malicious": count}}}}}
